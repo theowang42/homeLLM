@@ -68,6 +68,12 @@ async def require_login(request: Request, call_next):
             return HTMLResponse("<p style='font:15px -apple-system,sans-serif;padding:24px'>局域网访问已关闭，请走 Tailscale。</p>", status_code=403)
     if path in ("/login", "/api/login") or auth.check(request.cookies.get(auth.COOKIE)):
         return await call_next(request)
+    # 本机访问（Mac App、本机浏览器）免密码：能坐在这台机器前的人本来就有一切权限
+    ip = request.client.host if request.client else ""
+    if ip in ("127.0.0.1", "::1"):
+        resp = await call_next(request)
+        resp.set_cookie(auth.COOKIE, auth.token(), max_age=365 * 86400, httponly=True, samesite="lax")
+        return resp
     if path.startswith("/api/"):
         return JSONResponse({"detail": "需要登录"}, status_code=401)
     return RedirectResponse("/login")
@@ -89,6 +95,12 @@ async def login(body: LoginIn):
     resp = JSONResponse({"ok": True})
     resp.set_cookie(auth.COOKIE, auth.token(), max_age=365 * 86400, httponly=True, samesite="lax")
     return resp
+
+
+@app.get("/api/password")
+async def api_password(request: Request):
+    """已登录的设备可以看密码，方便给手机输。"""
+    return {"password": auth.password()}
 
 
 @app.post("/api/logout")

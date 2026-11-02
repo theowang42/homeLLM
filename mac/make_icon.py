@@ -1,26 +1,42 @@
-"""画 App 图标：白底圆角方块，黑色房子线条，门里一个绿点（和面板里"在内存"同色）。"""
+"""画 App 图标：白底圆角方块，黑色房子线条，房子里两个字母 AI。"""
 import sys
-from PIL import Image, ImageDraw
+from PIL import Image, ImageDraw, ImageFont
+
+FONTS = ["/System/Library/Fonts/Helvetica.ttc", "/System/Library/Fonts/Supplemental/Arial Bold.ttf",
+         "/System/Library/Fonts/SFNS.ttf"]
+
+def font(size):
+    for f in FONTS:
+        try:
+            return ImageFont.truetype(f, size, index=1 if f.endswith("Helvetica.ttc") else 0)
+        except Exception:  # noqa: BLE001
+            continue
+    return ImageFont.load_default()
 
 def icon(size: int) -> Image.Image:
     S = size
     img = Image.new("RGBA", (S, S), (0, 0, 0, 0))
     d = ImageDraw.Draw(img)
-    pad = S * 0.08                      # macOS 图标四周留白
-    r = S * 0.22
-    d.rounded_rectangle([pad, pad, S - pad, S - pad], radius=r, fill=(255, 255, 255, 255), outline=(220, 220, 216, 255), width=max(1, S // 256))
-    w = max(2, int(S * 0.055))          # 线宽
+    pad = S * 0.08
+    d.rounded_rectangle([pad, pad, S - pad, S - pad], radius=S * 0.22, fill=(255, 255, 255, 255),
+                        outline=(220, 220, 216, 255), width=max(1, S // 256))
+    ink = (31, 31, 31, 255)
+    w = max(2, int(S * 0.05))
     cx = S / 2
-    # 房子：屋顶三角 + 墙
-    top = S * 0.27; eave = S * 0.50; base = S * 0.73
-    left = S * 0.27; right = S * 0.73
-    d.line([(left - w*0.2, eave), (cx, top), (right + w*0.2, eave)], fill=(31, 31, 31, 255), width=w, joint="curve")
-    d.line([(left + w*0.5, eave - w*0.3), (left + w*0.5, base)], fill=(31, 31, 31, 255), width=w)
-    d.line([(right - w*0.5, eave - w*0.3), (right - w*0.5, base)], fill=(31, 31, 31, 255), width=w)
-    d.line([(left, base), (right, base)], fill=(31, 31, 31, 255), width=w)
-    # 门里的绿点
-    rr = S * 0.055
-    d.ellipse([cx - rr, S * 0.60 - rr, cx + rr, S * 0.60 + rr], fill=(29, 143, 78, 255))
+    top, eave, base = S * 0.24, S * 0.47, S * 0.76
+    left, right = S * 0.24, S * 0.76
+    # 屋顶
+    d.line([(left - w * 0.1, eave), (cx, top), (right + w * 0.1, eave)], fill=ink, width=w, joint="curve")
+    # 墙和地
+    d.line([(left + w / 2, eave - w * 0.2), (left + w / 2, base)], fill=ink, width=w)
+    d.line([(right - w / 2, eave - w * 0.2), (right - w / 2, base)], fill=ink, width=w)
+    d.line([(left, base - w / 2), (right, base - w / 2)], fill=ink, width=w)
+    # 房子里的 AI
+    f = font(int(S * 0.22))
+    bbox = d.textbbox((0, 0), "AI", font=f)
+    tw, th = bbox[2] - bbox[0], bbox[3] - bbox[1]
+    ty = (eave + base) / 2 - th / 2 - bbox[1] - S * 0.01
+    d.text((cx - tw / 2 - bbox[0], ty), "AI", font=f, fill=ink)
     return img
 
 out = sys.argv[1]

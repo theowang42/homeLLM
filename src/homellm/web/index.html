@@ -275,6 +275,7 @@ button:focus{outline:none}button:focus-visible{outline:2px solid #8a8a85;outline
         <div class="row two"><span>累计请求</span><span class="v" id="reqs">—</span></div>
         <div class="row two"><span>平均速度</span><span class="v" id="avg">—</span></div>
         <div class="row two"><span>局域网访问 <span class="dim" style="color:var(--fg3)" title="关掉后只有本机和 Tailscale 能打开（Tailscale 自带加密）">ⓘ</span></span><span class="sw2" id="lanSw" title="关掉后只有本机和 Tailscale 能打开"><i></i></span></div>
+        <div class="row two"><span>手机登录密码</span><span class="v" id="pwRow"><a href="#" id="pwShow" style="color:var(--fg2);font-size:13px;text-decoration:none">显示</a></span></div>
         <div style="margin-top:8px"><button class="mbtn" id="omlxRestart">重启 oMLX</button> <span class="dim" id="omlxRestartMsg" style="font-size:12.5px;color:var(--fg3)"></span></div>
       </div></div>
     <div class="card open" data-card="ctx"><div class="h"><span class="chev"></span>上下文<span class="sum" id="ctxSum">—</span></div>
@@ -405,6 +406,7 @@ async function refresh(){
 }
 function fmtUp(sec){sec=Math.max(0,sec|0);if(sec<60)return sec+' 秒';if(sec<3600)return Math.floor(sec/60)+' 分钟';if(sec<86400)return Math.floor(sec/3600)+' 小时';return Math.floor(sec/86400)+' 天';}
 setInterval(refresh,5000);refresh();
+$('#pwShow').onclick=async e=>{e.preventDefault();const r=await (await api('/api/password')).json();$('#pwRow').innerHTML=`<span style="font-family:var(--mono);user-select:all">${esc(r.password)}</span>`;};
 // 重启 oMLX
 $('#omlxRestart').onclick=async()=>{const b=$('#omlxRestart'),m=$('#omlxRestartMsg');b.disabled=true;m.textContent='重启中，模型要重新加载…';
   const r=await api('/api/omlx/restart',{method:'POST'});m.textContent=r.ok?'已重启':'失败：'+(await r.text()).slice(0,100);b.disabled=false;refresh();setTimeout(()=>m.textContent='',4000);};
