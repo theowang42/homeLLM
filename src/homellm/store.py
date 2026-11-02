@@ -1,0 +1,95 @@
+"""聊天记录：sqlite，存在 ~/.homellm/homellm.db，所有设备共用。"""
+import json
+import os
+import sqlite3
+import time
+import uuid
+from pathlib import Path
+
+HOME = Path(os.environ.get("HOMELLM_HOME", Path.home() / ".homellm"))
+
+_SCHEMA = """
+CREATE TABLE IF NOT EXISTS conversations (
+  id TEXT PRIMARY KEY, title TEXT NOT NULL, model TEXT,
+  created REAL NOT NULL, updated REAL NOT NULL);
+CREATE TABLE IF NOT EXISTS messages (
+  id INTEGER PRIMARY KEY AUTOINCREMENT, conv_id TEXT NOT NULL,
+  role TEXT NOT NULL, content TEXT NOT NULL, reasoning TEXT,
+  stats TEXT, created REAL NOT NULL,
+  FOREIGN KEY(conv_id) REFERENCES conversations(id) ON DELETE CASCADE);
+CREATE INDEX IF NOT EXISTS idx_msg_conv ON messages(conv_id, id);
+"""
+
+
+class Store:
+    def __init__(self, path: Path | None = None):
+        self.path = path or HOME / "homellm.db"
+        self.path.parent.mkdir(parents=True, exist_ok=True)
+        self.db = sqlite3.connect(self.path, check_same_thread=False)
+        self.db.row_factory = sqlite3.Row
+        self.db.execute("PRAGMA foreign_keys=ON")
+        self.db.execute("PRAGMA journal_mode=WAL")
+        self.db.executescript(_SCHEMA)
+
+    # ---- 会话 ----
+    def list_conversations(self) -> list[dict]:
+        rows = self.db.execute(
+            "SELECT id, title, model, created, updated FROM conversations ORDER BY updated DESC"
+        ).fetchall()
+        return [dict(r) for r in rows]
+
+    def create_conversation(self, model: str | None = None, title: str = "新对话") -> dict:
+        now = time.time()
+        cid = uuid.uuid4().hex[:12]
+        self.db.execute(
+            "INSERT INTO conversations VALUES (?,?,?,?,?)", (cid, title, model, now, now))
+        self.db.commit()
+        return self.get_conversation(cid)
+
+    def get_conversation(self, cid: str) -> dict | None:
+        r = self.db.execute("SELECT * FROM conversations WHERE id=?", (cid,)).fetchone()
+        if not r:
+            return None
+        conv = dict(r)
+        conv["messages"] = self.messages(cid)
+        return conv
+
+    def delete_conversation(self, cid: str) -> bool:
+        cur = self.db.execute("DELETE FROM conversations WHERE id=?", (cid,))
+        self.db.commit()
+        return cur.rowcount > 0
+
+    def set_model(self, cid: str, model: str) -> None:
+        self.db.execute("UPDATE conversations SET model=? WHERE id=?", (model, cid))
+        self.db.commit()
+
+    # ---- 消息 ----
+    def messages(self, cid: str) -> list[dict]:
+        rows = self.db.execute(
+            "SELECT id, role, content, reasoning, stats, created FROM messages "
+            "WHERE conv_id=? ORDER BY id", (cid,)).fetchall()
+        out = []
+        for r in rows:
+            d = dict(r)
+            d["stats"] = json.loads(d["stats"]) if d["stats"] else None
+            out.append(d)
+        return out
+
+    def add_message(self, cid: str, role: str, content: str,
+                    reasoning: str | None = None, stats: dict | None = None) -> int:
+        now = time.time()
+        cur = self.db.execute(
+            "INSERT INTO messages (conv_id, role, content, reasoning, stats, created) "
+            "VALUES (?,?,?,?,?,?)",
+            (cid, role, content, reasoning, json.dumps(stats) if stats else None, now))
+        # 第一条用户消息当标题
+        if role == "user":
+            n = self.db.execute(
+                "SELECT COUNT(*) FROM messages WHERE conv_id=? AND role='user'", (cid,)
+            ).fetchone()[0]
+            if n == 1:
+                title = content.strip().replace("\n", " ")[:30] or "新对话"
+                self.db.execute("UPDATE conversations SET title=? WHERE id=?", (title, cid))
+        self.db.execute("UPDATE conversations SET updated=? WHERE id=?", (now, cid))
+        self.db.commit()
+        return cur.lastrowid
