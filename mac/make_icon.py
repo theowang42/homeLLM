@@ -5,39 +5,36 @@ from PIL import Image, ImageDraw, ImageFont
 FONTS = ["/System/Library/Fonts/Helvetica.ttc", "/System/Library/Fonts/Supplemental/Arial Bold.ttf",
          "/System/Library/Fonts/SFNS.ttf"]
 
-def font(size):
+def font(size, bold=True):
     for f in FONTS:
         try:
-            return ImageFont.truetype(f, size, index=1 if f.endswith("Helvetica.ttc") else 0)
+            return ImageFont.truetype(f, size, index=(1 if bold else 0) if f.endswith("Helvetica.ttc") else 0)
         except Exception:  # noqa: BLE001
             continue
     return ImageFont.load_default()
 
 def icon(size: int) -> Image.Image:
-    """和 followcode 同一套规格：深灰 (30,30,30) 圆角方块，四周留 9.8%，浅灰 (233,233,233) 线条。"""
+    """和 followcode 同一套规格：深灰 (30,30,30) 圆角方块，四周留 9.8%，浅灰 (233,233,233) 圆头线条。
+    图形：一个屋顶（两条斜线），下面小写 ai。房子只剩屋顶，够抽象。"""
     S = size
     img = Image.new("RGBA", (S, S), (0, 0, 0, 0))
     d = ImageDraw.Draw(img)
     pad = S * 0.098
     d.rounded_rectangle([pad, pad, S - pad, S - pad], radius=S * 0.18, fill=(30, 30, 30, 255))
     ink = (233, 233, 233, 255)
-    w = max(2, int(S * 0.044))
+    w = max(2, int(S * 0.046))
     cx = S / 2
-    top, eave, base = S * 0.27, S * 0.47, S * 0.73
-    left, right = S * 0.27, S * 0.73
-    # 房子：屋顶两条斜线 + 两面墙 + 地板，圆头
-    pts = [(left, eave), (cx, top), (right, eave)]
-    d.line(pts, fill=ink, width=w, joint="curve")
-    d.line([(left + w / 2, eave), (left + w / 2, base - w / 2)], fill=ink, width=w)
-    d.line([(right - w / 2, eave), (right - w / 2, base - w / 2)], fill=ink, width=w)
-    d.line([(left + w / 2, base - w / 2), (right - w / 2, base - w / 2)], fill=ink, width=w)
-    for p in [(left, eave), (right, eave), (cx, top), (left + w / 2, base - w / 2), (right - w / 2, base - w / 2)]:
+    # 屋顶：顶点在 0.30，两端在 0.46，跨度 0.46
+    top, eave = S * 0.30, S * 0.455
+    l, r = S * 0.28, S * 0.72
+    d.line([(l, eave), (cx, top), (r, eave)], fill=ink, width=w, joint="curve")
+    for p in [(l, eave), (r, eave), (cx, top)]:
         d.ellipse([p[0] - w / 2, p[1] - w / 2, p[0] + w / 2, p[1] + w / 2], fill=ink)
-    # 房子里的 AI
-    f = font(int(S * 0.17))
-    bbox = d.textbbox((0, 0), "AI", font=f)
-    tw, th = bbox[2] - bbox[0], bbox[3] - bbox[1]
-    d.text((cx - tw / 2 - bbox[0], (eave + base) / 2 - th / 2 - bbox[1] + S * 0.005), "AI", font=f, fill=ink)
+    # 小写 ai，正常字重，和线条粗细接近
+    f = font(max(8, int(S * 0.30)), bold=False)
+    bbox = d.textbbox((0, 0), "ai", font=f)
+    tw = bbox[2] - bbox[0]
+    d.text((cx - tw / 2 - bbox[0], S * 0.50 - bbox[1]), "ai", font=f, fill=ink)
     return img
 
 out = sys.argv[1]

@@ -73,6 +73,14 @@ async def unload(model_id: str) -> dict:
     return await _post(f"/v1/models/{model_id}/unload")
 
 
+async def chat_once(model: str, messages: list[dict], max_tokens: int = 40) -> str:
+    """不流式，拿一个短回答（起标题这类小活）。"""
+    data = await _post("/v1/chat/completions", {
+        "model": model, "messages": messages, "max_tokens": max_tokens, "stream": False,
+        "chat_template_kwargs": {"enable_thinking": False}}, timeout=60)
+    return ((data.get("choices") or [{}])[0].get("message") or {}).get("content") or ""
+
+
 async def chat_stream(payload: dict) -> AsyncIterator[dict]:
     """逐块产出 oMLX 的 SSE 数据块（已解析成 dict）。"""
     payload = {**payload, "stream": True, "stream_options": {"include_usage": True}}

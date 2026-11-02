@@ -417,6 +417,33 @@ async def _stream_reply(cid: str, model: str, thinking: bool, web: bool):
             return
     stats = save(stopped=stopped)
     yield sse({"t": "done", "stats": stats})
+    asyncio.create_task(_auto_title(cid, model))
+
+
+async def _auto_title(cid: str, model: str, force: bool = False):
+    """第一轮聊完，让模型起个短标题（像 Claude 那样），而不是把第一句原样当标题。"""
+    conv = store.get_conversation(cid)
+    if not conv:
+        return
+    msgs = conv["messages"]
+    first_user = next((m for m in msgs if m["role"] == "user"), None)
+    if not first_user:
+        return
+    if not force:
+        if sum(1 for m in msgs if m["role"] == "assistant") != 1:
+            return
+        if conv["title"] != (first_user["content"].strip().replace("\n", " ")[:30] or "新对话"):
+            return  # 用户自己改过名，别动
+    excerpt = "\n".join(f"{'用户' if m['role'] == 'user' else '助手'}：{(m['content'] or '')[:400]}" for m in msgs[:2])
+    try:
+        t = await omlx.chat_once(model, [
+            {"role": "system", "content": "给下面这段对话起一个标题。要求：不超过 12 个字，名词短语，不要标点，不要引号，不要解释，只输出标题本身。用对话的语言。"},
+            {"role": "user", "content": excerpt}], max_tokens=30)
+    except Exception:  # noqa: BLE001
+        return
+    t = t.strip().strip('"“”《》「」').split("\n")[0].strip()
+    if 1 <= len(t) <= 30:
+        store.update_conversation(cid, title=t)
 
 
 def _streaming(gen):

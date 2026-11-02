@@ -670,6 +670,8 @@ async function streamInto(kind,extra){
   // 重新拉一遍，拿到消息 id（编辑 / 重新生成要用）
   if(cur){if(!gotDone)await new Promise(r=>setTimeout(r,800));const c=await (await api('/api/conversations/'+cur)).json();$('#msgs').innerHTML=c.messages.map(render).join('');if(follow)scrollEnd();}
   loadConvs();refresh();scheduleCtx();$('#text').focus();
+  // 模型起标题要一两秒，稍后再拉一次列表和顶栏标题
+  const cid=cur;setTimeout(async()=>{if(cur!==cid)return;await loadConvs();const c=convCache.find(v=>v.id===cid);if(c)$('#convTitle').textContent=c.title;},3500);
 }
 $('#send').onclick=send;
 $('#text').addEventListener('keydown',e=>{if(e.key==='Enter'&&!e.shiftKey&&!e.isComposing){e.preventDefault();send();}});
