@@ -86,6 +86,7 @@ body.web .panel{display:none}body.web .browser{display:flex}
 .side{background:var(--side);border-right:1px solid var(--line);display:flex;flex-direction:column;min-height:0}
 .side .top{display:flex;align-items:center;justify-content:space-between;padding:14px 14px 8px}
 .side .top h1{font-size:17px;font-weight:600;letter-spacing:-.2px}
+body.inapp .side .top{display:none}body.inapp .side .newbtn{margin-top:12px}
 .newbtn{display:flex;align-items:center;gap:8px;margin:4px 10px 10px;padding:9px 12px;border-radius:10px;font-size:14px;color:var(--fg);background:transparent;text-align:left}
 .newbtn:hover{background:var(--hover)}
 .side .lbl{padding:8px 18px 4px;font-size:12px;color:var(--fg3)}
@@ -673,6 +674,7 @@ async function streamInto(kind,extra){
 $('#send').onclick=send;
 $('#text').addEventListener('keydown',e=>{if(e.key==='Enter'&&!e.shiftKey&&!e.isComposing){e.preventDefault();send();}});
 $('#text').addEventListener('input',e=>{e.target.style.height='auto';e.target.style.height=Math.min(220,e.target.scrollHeight)+'px';});
+if(/homeLLM\//.test(navigator.userAgent))document.body.classList.add('inapp');
 try{$('#web').checked=localStorage.getItem('homellm.web')!=='0';$('#think').checked=localStorage.getItem('homellm.think')==='1';}catch(e){}
 $('#web').onchange=e=>{try{localStorage.setItem('homellm.web',e.target.checked?'1':'0')}catch(_){}};
 $('#think').onchange=e=>{try{localStorage.setItem('homellm.think',e.target.checked?'1':'0')}catch(_){}};

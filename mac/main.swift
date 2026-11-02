@@ -24,6 +24,7 @@ final class AppDelegate: NSObject, NSApplicationDelegate, WKNavigationDelegate, 
                           styleMask: [.titled, .closable, .miniaturizable, .resizable],
                           backing: .buffered, defer: false)
         window.title = "homeLLM"   // 标准标题栏：能拖动，红黄绿按钮不压内容
+        window.titleVisibility = .hidden   // 文字不显示，网页顶栏已经有了
         window.minSize = NSSize(width: 480, height: 400)
         window.setFrameAutosaveName("homeLLM.main")
         window.contentView = web

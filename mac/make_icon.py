@@ -14,29 +14,30 @@ def font(size):
     return ImageFont.load_default()
 
 def icon(size: int) -> Image.Image:
+    """和 followcode 同一套规格：深灰 (30,30,30) 圆角方块，四周留 9.8%，浅灰 (233,233,233) 线条。"""
     S = size
     img = Image.new("RGBA", (S, S), (0, 0, 0, 0))
     d = ImageDraw.Draw(img)
-    pad = S * 0.08
-    d.rounded_rectangle([pad, pad, S - pad, S - pad], radius=S * 0.22, fill=(255, 255, 255, 255),
-                        outline=(220, 220, 216, 255), width=max(1, S // 256))
-    ink = (31, 31, 31, 255)
-    w = max(2, int(S * 0.05))
+    pad = S * 0.098
+    d.rounded_rectangle([pad, pad, S - pad, S - pad], radius=S * 0.18, fill=(30, 30, 30, 255))
+    ink = (233, 233, 233, 255)
+    w = max(2, int(S * 0.044))
     cx = S / 2
-    top, eave, base = S * 0.24, S * 0.47, S * 0.76
-    left, right = S * 0.24, S * 0.76
-    # 屋顶
-    d.line([(left - w * 0.1, eave), (cx, top), (right + w * 0.1, eave)], fill=ink, width=w, joint="curve")
-    # 墙和地
-    d.line([(left + w / 2, eave - w * 0.2), (left + w / 2, base)], fill=ink, width=w)
-    d.line([(right - w / 2, eave - w * 0.2), (right - w / 2, base)], fill=ink, width=w)
-    d.line([(left, base - w / 2), (right, base - w / 2)], fill=ink, width=w)
+    top, eave, base = S * 0.27, S * 0.47, S * 0.73
+    left, right = S * 0.27, S * 0.73
+    # 房子：屋顶两条斜线 + 两面墙 + 地板，圆头
+    pts = [(left, eave), (cx, top), (right, eave)]
+    d.line(pts, fill=ink, width=w, joint="curve")
+    d.line([(left + w / 2, eave), (left + w / 2, base - w / 2)], fill=ink, width=w)
+    d.line([(right - w / 2, eave), (right - w / 2, base - w / 2)], fill=ink, width=w)
+    d.line([(left + w / 2, base - w / 2), (right - w / 2, base - w / 2)], fill=ink, width=w)
+    for p in [(left, eave), (right, eave), (cx, top), (left + w / 2, base - w / 2), (right - w / 2, base - w / 2)]:
+        d.ellipse([p[0] - w / 2, p[1] - w / 2, p[0] + w / 2, p[1] + w / 2], fill=ink)
     # 房子里的 AI
-    f = font(int(S * 0.22))
+    f = font(int(S * 0.17))
     bbox = d.textbbox((0, 0), "AI", font=f)
     tw, th = bbox[2] - bbox[0], bbox[3] - bbox[1]
-    ty = (eave + base) / 2 - th / 2 - bbox[1] - S * 0.01
-    d.text((cx - tw / 2 - bbox[0], ty), "AI", font=f, fill=ink)
+    d.text((cx - tw / 2 - bbox[0], (eave + base) / 2 - th / 2 - bbox[1] + S * 0.005), "AI", font=f, fill=ink)
     return img
 
 out = sys.argv[1]
