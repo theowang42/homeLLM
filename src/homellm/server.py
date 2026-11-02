@@ -104,6 +104,39 @@ async def api_context(model: str, cid: str | None = None):
     return out
 
 
+_VIEW_UA = "Mozilla/5.0 (Macintosh; Intel Mac OS X 10_15_7) AppleWebKit/605.1.15 (KHTML, like Gecko) Version/17.0 Safari/605.1.15"
+_VIEW_INJECT = """<base href="%s"><style>html{scroll-behavior:auto}</style>
+<script>
+// 内置浏览器：点链接告诉外面那层，由它经代理重新打开，否则会撞上网站的禁止嵌入
+document.addEventListener('click',function(e){var a=e.target.closest&&e.target.closest('a[href]');if(!a)return;
+  var u=a.href;if(!/^https?:/.test(u))return;e.preventDefault();parent.postMessage({homellm:'nav',url:u},'*');},true);
+</script>"""
+
+
+@app.get("/api/view")
+async def api_view(url: str):
+    """内置浏览器用：代为抓取网页，去掉"禁止嵌入"的头，补上 <base>，让它能在 iframe 里显示。"""
+    if not url.startswith(("http://", "https://")):
+        raise HTTPException(400, "只支持 http/https")
+    try:
+        async with httpx.AsyncClient(timeout=25, follow_redirects=True,
+                                     headers={"User-Agent": _VIEW_UA, "Accept-Language": "zh-CN,zh;q=0.9,en;q=0.8"}) as c:
+            r = await c.get(url)
+    except httpx.HTTPError as e:
+        return HTMLResponse(f"<p style='font:15px -apple-system,sans-serif;padding:24px;color:#555'>打不开：{e}</p>", status_code=502)
+    ctype = r.headers.get("content-type", "")
+    if "html" not in ctype:
+        return RedirectResponse(str(r.url))
+    html = r.text
+    final = str(r.url)
+    import re as _re
+    html = _re.sub(r"<meta[^>]+http-equiv=[\"']?content-security-policy[^>]*>", "", html, flags=_re.I)
+    inject = _VIEW_INJECT % final.replace('"', "&quot;")
+    m = _re.search(r"<head[^>]*>", html, flags=_re.I)
+    html = html[:m.end()] + inject + html[m.end():] if m else inject + html
+    return HTMLResponse(html, headers={"Cache-Control": "no-store", "X-Final-Url": final})
+
+
 @app.get("/api/status")
 async def api_status():
     """面板一屏要的全部：服务、内存、模型、最近调用。oMLX 挂了也要能返回。"""

@@ -24,13 +24,23 @@ button{background:none;border:0;cursor:pointer;border-radius:8px}
 .app{display:grid;grid-template-columns:280px 1fr;height:100%}
 .right{display:flex;flex-direction:column;min-width:0;min-height:0}
 .content{flex:1;min-height:0;display:grid;grid-template-columns:1fr 320px}
+.browser{display:none;flex-direction:column;min-width:0;min-height:0;background:var(--bg);border-left:1px solid var(--line)}
+body.web .content{grid-template-columns:1fr 560px}
+body.web .panel{display:none}body.web .browser{display:flex}
+.bbar{display:flex;align-items:center;gap:4px;padding:8px 10px;border-bottom:1px solid var(--line)}
+.bbar input{flex:1;min-width:0;height:32px;border:1px solid var(--line2);border-radius:8px;padding:0 10px;font-size:13px;outline:0;background:var(--side)}
+.bbar input:focus{border-color:#8a8a85;background:#fff}
+.bbar .ib:disabled{opacity:.3}
+#bFrame{flex:1;border:0;width:100%;min-height:0;background:#fff}
+.bempty{position:absolute;inset:49px 0 0;display:flex;align-items:center;justify-content:center;color:var(--fg3);font-size:14px;pointer-events:none}
+.browser{position:relative}body.web.bhas .bempty{display:none}
 @media (min-width:901px){
   .app,.content{transition:grid-template-columns .18s ease}
   .side,.panel{min-width:0;overflow:hidden}
   .side>*{min-width:260px}.panel>*{min-width:296px}
   body.no-side .app{grid-template-columns:0 1fr}
-  body.no-panel .content{grid-template-columns:1fr 0}
-  body.no-side .side,body.no-panel .panel{visibility:hidden;padding:0;border:0}
+  body.no-panel:not(.web) .content{grid-template-columns:1fr 0}
+  body.no-side .side,body.no-panel:not(.web) .panel{visibility:hidden;padding:0;border:0}
   .ib.on{background:var(--hover);color:var(--fg)}
 }
 @media (prefers-reduced-motion:reduce){.app,.content{transition:none}}
@@ -138,6 +148,7 @@ button:focus{outline:none}button:focus-visible{outline:2px solid #8a8a85;outline
 .scrim{display:none;position:fixed;inset:0;background:rgba(0,0,0,.25);z-index:9}
 @media (max-width:900px){
   .app,.content{grid-template-columns:1fr}
+  body.web .browser{position:fixed;inset:0;z-index:20}
   .side,.panel{position:fixed;top:0;bottom:0;width:min(86vw,320px);z-index:10;transform:translateX(-105%);transition:transform .18s ease;box-shadow:0 0 24px rgba(0,0,0,.12)}
   .panel{left:auto;right:0;transform:translateX(105%)}
   body.side-open .side,body.panel-open .panel{transform:none}
@@ -163,6 +174,7 @@ button:focus{outline:none}button:focus-visible{outline:2px solid #8a8a85;outline
   <div class="topbar">
     <button class="ib" id="openSide" title="收起 / 展开对话栏"><svg class="icon" viewBox="0 0 24 24"><rect x="3" y="4" width="18" height="16" rx="2.5"/><path d="M9.5 4v16"/></svg></button>
     <div class="title" id="convTitle">homellm</div>
+    <button class="ib" id="openWeb" title="内置浏览器"><svg class="icon" viewBox="0 0 24 24"><circle cx="12" cy="12" r="9"/><path d="M3 12h18M12 3a14 14 0 0 1 0 18M12 3a14 14 0 0 0 0 18"/></svg></button>
     <button class="ib" id="openPanel" title="收起 / 展开状态栏"><svg class="icon" viewBox="0 0 24 24"><rect x="3" y="4" width="18" height="16" rx="2.5"/><path d="M7.5 9h2M11.5 9h5M7.5 12h2M11.5 12h5M7.5 15h2M11.5 15h5"/></svg></button>
   </div>
   <div class="content">
@@ -214,6 +226,17 @@ button:focus{outline:none}button:focus-visible{outline:2px solid #8a8a85;outline
     <div class="card" data-card="calls"><div class="h"><span class="chev"></span>最近调用<span class="sum" id="callsSum"></span></div>
       <div class="body" id="calls"></div></div>
   </aside>
+  <aside class="browser" id="browser">
+    <div class="bbar">
+      <button class="ib" id="bBack" title="后退"><svg class="icon" viewBox="0 0 24 24"><path d="M15 6l-6 6 6 6"/></svg></button>
+      <button class="ib" id="bFwd" title="前进"><svg class="icon" viewBox="0 0 24 24"><path d="M9 6l6 6-6 6"/></svg></button>
+      <input id="bUrl" placeholder="输入网址，回车打开" spellcheck="false">
+      <button class="ib" id="bExt" title="在新标签页打开"><svg class="icon" viewBox="0 0 24 24"><path d="M14 4h6v6M20 4l-9 9M19 14v5a1 1 0 0 1-1 1H5a1 1 0 0 1-1-1V6a1 1 0 0 1 1-1h5"/></svg></button>
+      <button class="ib" id="bClose" title="关闭"><svg class="icon" viewBox="0 0 24 24"><path d="M6 6l12 12M18 6L6 18"/></svg></button>
+    </div>
+    <div class="bempty" id="bEmpty">点聊天里的链接，或在上面输入网址</div>
+    <iframe id="bFrame" title="内置浏览器" referrerpolicy="no-referrer" sandbox="allow-scripts allow-same-origin allow-forms allow-popups"></iframe>
+  </aside>
   </div><!-- /content -->
   </div><!-- /right -->
 </div>
@@ -257,7 +280,8 @@ function saveLayout(){try{localStorage.setItem('homellm.layout',JSON.stringify({
 try{const L=JSON.parse(localStorage.getItem('homellm.layout')||'{}');if(L.side)document.body.classList.add('no-side');if(L.panel)document.body.classList.add('no-panel');}catch(_){}
 function syncBtns(){$('#openPanel').classList.toggle('on',!document.body.classList.contains('no-panel'));$('#openSide').classList.toggle('on',!document.body.classList.contains('no-side'));}
 $('#openSide').onclick=()=>{if(mobile())openSide();else{document.body.classList.toggle('no-side');saveLayout();syncBtns();}};
-$('#openPanel').onclick=()=>{if(mobile())document.body.classList.add('panel-open');else{document.body.classList.toggle('no-panel');saveLayout();syncBtns();}};
+$('#openPanel').onclick=()=>{if(document.body.classList.contains('web')){webOn(false);document.body.classList.remove('no-panel');saveLayout();syncBtns();if(mobile())document.body.classList.add('panel-open');return;}
+  if(mobile())document.body.classList.add('panel-open');else{document.body.classList.toggle('no-panel');saveLayout();syncBtns();}};
 syncBtns();
 $('#scrim').onclick=closeAll;
 
@@ -298,6 +322,25 @@ setInterval(refresh,5000);refresh();
 try{const C=JSON.parse(localStorage.getItem('homellm.cards')||'null');if(C)document.querySelectorAll('.card').forEach(c=>{if(c.dataset.card in C)c.classList.toggle('open',!!C[c.dataset.card]);});}catch(_){}
 document.querySelectorAll('.card .h').forEach(h=>h.onclick=()=>{h.parentElement.classList.toggle('open');
   const C={};document.querySelectorAll('.card').forEach(c=>C[c.dataset.card]=c.classList.contains('open'));try{localStorage.setItem('homellm.cards',JSON.stringify(C))}catch(_){}});
+
+/* ---- 内置浏览器 ---- */
+const B={hist:[],i:-1};
+function webOn(on){document.body.classList.toggle('web',on);$('#openWeb').classList.toggle('on',on);if(on)document.body.classList.remove('panel-open');}
+function bGo(url,push=true){
+  if(!/^https?:\/\//i.test(url))url='https://'+url;
+  if(push){B.hist=B.hist.slice(0,B.i+1);B.hist.push(url);B.i=B.hist.length-1;}
+  $('#bUrl').value=url;$('#bFrame').src='/api/view?url='+encodeURIComponent(url);document.body.classList.add('bhas');
+  $('#bBack').disabled=B.i<=0;$('#bFwd').disabled=B.i>=B.hist.length-1;webOn(true);
+}
+$('#openWeb').onclick=()=>webOn(!document.body.classList.contains('web'));
+$('#bClose').onclick=()=>webOn(false);
+$('#bBack').onclick=()=>{if(B.i>0){B.i--;bGo(B.hist[B.i],false);}};
+$('#bFwd').onclick=()=>{if(B.i<B.hist.length-1){B.i++;bGo(B.hist[B.i],false);}};
+$('#bExt').onclick=()=>{if(B.hist[B.i])window.open(B.hist[B.i],'_blank','noopener');};
+$('#bUrl').addEventListener('keydown',e=>{if(e.key==='Enter'){const v=e.target.value.trim();if(v)bGo(v);}});
+window.addEventListener('message',e=>{if(e.data&&e.data.homellm==='nav'&&e.data.url)bGo(e.data.url);});
+// 聊天里的链接：普通点击进内置浏览器，⌘/Ctrl 点击才开新标签
+$('#msgs').addEventListener('click',e=>{const a=e.target.closest('a[href^="http"]');if(!a||e.metaKey||e.ctrlKey||e.shiftKey)return;e.preventDefault();bGo(a.href);});
 
 /* ---- 上下文 ---- */
 const kf=n=>n>=1e6?(n/1e6).toFixed(1)+'M':n>=1e4?Math.round(n/1e3)+'k':n>=1e3?(n/1e3).toFixed(1)+'k':String(n);
