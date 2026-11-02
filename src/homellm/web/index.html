@@ -91,7 +91,7 @@ button{background:none;border:0;cursor:pointer;border-radius:8px}
 .dot.ok{background:var(--ok)}.dot.bad{background:var(--bad)}
 .kv{display:flex;justify-content:space-between;font-size:13.5px;padding:3px 0;color:var(--fg2)}
 .kv b{font-weight:500;color:var(--fg);font-family:var(--mono)}
-.bar{height:6px;border-radius:3px;background:#ebebe8;overflow:hidden;margin:8px 0 6px}
+.bar{height:6px;border-radius:3px;background:#ebebe8;overflow:hidden;margin:8px 0 6px;display:flex}
 .bar i{display:block;height:100%;background:#3b82f6}
 .bar i.m{background:#a78bfa}
 .mdl{padding:9px 0;border-top:1px solid var(--line);display:flex;align-items:center;gap:8px}
@@ -164,9 +164,10 @@ button{background:none;border:0;cursor:pointer;border-radius:8px}
       <div class="kv"><span>平均速度</span><b id="avg">—</b></div>
     </div>
     <div class="card"><div class="h"><span>内存</span><span class="r" id="memr">—</span></div>
-      <div class="bar"><i id="memBar" style="width:0"></i></div>
-      <div class="kv"><span><span class="dot" style="background:#3b82f6"></span>已用</span><b id="memUsed">—</b></div>
-      <div class="kv"><span><span class="dot" style="background:#a78bfa"></span>其中模型</span><b id="memModel">—</b></div>
+      <div class="bar"><i id="memModelBar" class="m" style="width:0"></i><i id="memBar" style="width:0"></i></div>
+      <div class="kv"><span><span class="dot" style="background:#a78bfa"></span>模型</span><b id="memModel">—</b></div>
+      <div class="kv"><span><span class="dot" style="background:#3b82f6"></span>其他程序和系统</span><b id="memOther">—</b></div>
+      <div class="kv"><span><span class="dot" style="background:#ebebe8"></span>可用</span><b id="memFree">—</b></div>
     </div>
     <div class="card"><div class="h"><span>模型</span><span class="r" id="mdlCount"></span></div><div id="models"></div></div>
     <div class="card"><div class="h"><span>最近调用</span></div><div id="calls"></div></div>
@@ -207,14 +208,16 @@ $('#openSide').onclick=openSide;$('#openPanel').onclick=()=>document.body.classL
 async function refresh(){
   let s;try{s=await (await api('/api/status')).json();}catch(e){$('#svc').innerHTML='<span class="dot bad"></span>后端离线';return;}
   const m=s.memory;
+  const mm=(s.omlx&&s.omlx.model_memory)||0, other=Math.max(0,m.used-mm);
   $('#memr').textContent=gb(m.used)+' / '+gb(m.total);
-  $('#memBar').style.width=Math.round(m.used/m.total*100)+'%';
-  $('#memUsed').textContent=gb(m.used);
-  if(s.error){$('#svc').innerHTML='<span class="dot bad"></span>oMLX 离线';$('#ver').textContent='—';$('#memModel').textContent='—';}
+  $('#memModelBar').style.width=(mm/m.total*100)+'%';
+  $('#memBar').style.width=(other/m.total*100)+'%';
+  $('#memModel').textContent=gb(mm);$('#memOther').textContent=gb(other);$('#memFree').textContent=gb(m.total-m.used);
+  if(s.error){$('#svc').innerHTML='<span class="dot bad"></span>oMLX 离线';$('#ver').textContent='—';}
   else{const o=s.omlx;
     $('#svc').innerHTML='<span class="dot ok"></span>运行 '+fmtUp(o.uptime)+(o.active_requests?' · 生成中':'');
     $('#ver').textContent='oMLX '+o.version;$('#reqs').textContent=o.total_requests;
-    $('#avg').textContent=Math.round(o.avg_tps||0)+' tok/s';$('#memModel').textContent=gb(o.model_memory);}
+    $('#avg').textContent=Math.round(o.avg_tps||0)+' tok/s';}
   models=s.models;
   $('#mdlCount').textContent=models.filter(x=>x.loaded).length+' / '+models.length+' 在内存';
   $('#models').innerHTML=models.map(x=>{

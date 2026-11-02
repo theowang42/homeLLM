@@ -66,7 +66,8 @@ async def logout():
 
 @app.get("/")
 async def index():
-    return FileResponse(WEB / "index.html")
+    # 不让浏览器缓存页面，改了前端刷新就能看到
+    return FileResponse(WEB / "index.html", headers={"Cache-Control": "no-cache"})
 
 
 @app.get("/api/status")
