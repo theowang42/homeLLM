@@ -2,11 +2,19 @@
 
 一条命令把 Mac（Apple Silicon）变成家庭大模型服务器。手机、平板、家里任何程序都能用。
 
-> 开发中。现在能用的：网页（聊天 + 面板）和 `homellm status`。一键安装脚本还没写。
+## 三分钟
 
-## 现在怎么跑（开发者）
+```bash
+curl -fsSL https://raw.githubusercontent.com/theowang42/homellm/main/install.sh | bash
+```
 
-前提：已装 [oMLX](https://github.com/jundot/omlx) 并在 8000 端口运行，key 在 `~/.omlx/api_key`。
+跑完屏幕上有一个地址和一个密码。手机连同一个 Wi-Fi，打开地址，输密码，开始聊。
+
+它做了什么：装 [oMLX](https://github.com/jundot/omlx)（Apple Silicon 上最快的推理引擎）、绑局域网并生成 API key、注册开机自启、装 homellm 网页并常驻。重复跑不出错。已有 LM Studio 的模型会直接软链进来，不重复下载。
+
+> 开发中。还没发 GitHub，上面的地址暂时不可用；在仓库目录里跑 `./install.sh` 效果一样。
+
+## 开发者
 
 ```bash
 uv run homellm serve          # 网页，http://<这台机器>:8090
