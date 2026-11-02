@@ -488,6 +488,24 @@ async def api_pull(body: PullIn):
     return job
 
 
+@app.get("/api/models/search")
+async def api_search(q: str):
+    if not q.strip():
+        return []
+    try:
+        return await asyncio.to_thread(mdl.search_hub, q)
+    except Exception as e:  # noqa: BLE001
+        raise HTTPException(502, f"搜索失败：{e}")
+
+
+@app.get("/api/models/recommend")
+async def api_recommend():
+    try:
+        return await asyncio.to_thread(mdl.recommend)
+    except Exception as e:  # noqa: BLE001
+        raise HTTPException(502, f"拉推荐失败：{e}")
+
+
 @app.get("/api/models/pull")
 async def api_pull_status():
     return mdl.pull_status()

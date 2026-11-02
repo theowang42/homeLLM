@@ -25,6 +25,39 @@ button{background:none;border:0;cursor:pointer;border-radius:8px}
 .right{display:flex;flex-direction:column;min-width:0;min-height:0}
 .content{flex:1;min-height:0;display:grid;grid-template-columns:1fr 320px}
 .browser{display:none;flex-direction:column;min-width:0;min-height:0;background:var(--bg);border-left:1px solid var(--line)}
+.mpane{display:none;flex-direction:column;min-width:0;min-height:0;background:var(--bg)}
+body.mm .content{grid-template-columns:1fr 420px}
+body.mm .panel,body.mm .browser{display:none}body.mm .mpane{display:flex}
+.mhd{display:flex;align-items:center;gap:10px;padding:0 16px;height:52px;border-bottom:1px solid var(--line);font-size:15px}
+.mhd .dim{color:var(--fg3);font-size:13px}
+.mbody{flex:1;overflow:auto;padding:6px 16px 20px}
+.msec{font-size:12.5px;color:var(--fg3);margin:16px 0 8px}
+.mi{border:1px solid var(--line2);border-radius:12px;padding:12px 14px;margin-bottom:10px}
+.mi .top{display:flex;align-items:flex-start;gap:8px}
+.mi .name{flex:1;min-width:0;font-weight:500;font-size:14.5px;word-break:break-all;line-height:1.4}
+.mi .sub{font-size:13px;color:var(--fg2);margin-top:4px;line-height:1.5}
+.mi .ops{display:flex;gap:6px;align-items:center;margin-top:10px}
+.mi .ops .sp{flex:1}
+.mi .ib{width:28px;height:28px}
+.mr{display:flex;align-items:center;gap:10px;padding:9px 0;border-bottom:1px solid var(--line);font-size:13.5px}
+.mr:last-child{border-bottom:0}
+.mr .n{flex:1;min-width:0;word-break:break-all}
+.mr .d{color:var(--fg3);font-size:12.5px;white-space:nowrap}
+.mnote{font-size:12.5px;color:var(--fg3);margin-top:14px;line-height:1.6}
+.menu .item.danger{color:var(--bad)}
+/* 自画的模型选择器 */
+.picker{position:relative}
+.picker .cur{display:inline-flex;align-items:center;gap:6px;height:30px;padding:0 10px;border-radius:8px;font-size:13px;color:var(--fg2);cursor:pointer;max-width:260px}
+.picker .cur:hover{background:var(--hover);color:var(--fg)}
+.picker .cur .nm{overflow:hidden;text-overflow:ellipsis;white-space:nowrap}
+.picker .cur .car{width:0;height:0;border-left:4px solid transparent;border-right:4px solid transparent;border-top:5px solid var(--fg3)}
+.pop{position:absolute;bottom:36px;left:0;min-width:300px;background:#fff;border:1px solid var(--line);border-radius:12px;box-shadow:0 8px 28px rgba(0,0,0,.14);padding:6px;z-index:30}
+.pop .it{display:flex;align-items:center;gap:10px;padding:8px 10px;border-radius:8px;cursor:pointer}
+.pop .it:hover{background:var(--hover)}.pop .it.on{background:var(--active)}
+.pop .it .n{flex:1;min-width:0;font-size:14px;overflow:hidden;text-overflow:ellipsis;white-space:nowrap}
+.pop .it .s{font-size:12px;color:var(--fg3);white-space:nowrap}
+.pop .foot{border-top:1px solid var(--line);margin-top:4px;padding:8px 10px 4px;font-size:13px;color:var(--fg2);cursor:pointer}
+.pop .foot:hover{color:var(--fg)}
 body.web .content{grid-template-columns:1fr 560px}
 body.web .panel{display:none}body.web .browser{display:flex}
 .bbar{display:flex;align-items:center;gap:4px;padding:8px 10px;border-bottom:1px solid var(--line)}
@@ -39,8 +72,8 @@ body.web .panel{display:none}body.web .browser{display:flex}
   .side,.panel{min-width:0;overflow:hidden}
   .side>*{min-width:260px}.panel>*{min-width:296px}
   body.no-side .app{grid-template-columns:0 1fr}
-  body.no-panel:not(.web) .content{grid-template-columns:1fr 0}
-  body.no-side .side,body.no-panel:not(.web) .panel{visibility:hidden;padding:0;border:0}
+  body.no-panel:not(.web):not(.mm) .content{grid-template-columns:1fr 0}
+  body.no-side .side,body.no-panel:not(.web):not(.mm) .panel{visibility:hidden;padding:0;border:0}
   .ib.on{background:var(--hover);color:var(--fg)}
 }
 @media (prefers-reduced-motion:reduce){.app,.content{transition:none}}
@@ -174,7 +207,7 @@ button:focus{outline:none}button:focus-visible{outline:2px solid #8a8a85;outline
 .scrim{display:none;position:fixed;inset:0;background:rgba(0,0,0,.25);z-index:9}
 @media (max-width:900px){
   .app,.content{grid-template-columns:1fr}
-  body.web .browser{position:fixed;inset:0;z-index:20}
+  body.web .browser,body.mm .mpane{position:fixed;inset:0;z-index:20}
   .side,.panel{position:fixed;top:0;bottom:0;width:min(86vw,320px);z-index:10;transform:translateX(-105%);transition:transform .18s ease;box-shadow:0 0 24px rgba(0,0,0,.12)}
   .panel{left:auto;right:0;transform:translateX(105%)}
   body.side-open .side,body.panel-open .panel{transform:none}
@@ -200,6 +233,7 @@ button:focus{outline:none}button:focus-visible{outline:2px solid #8a8a85;outline
   <div class="topbar">
     <button class="ib" id="openSide" title="收起 / 展开对话栏"><svg class="icon" viewBox="0 0 24 24"><rect x="3" y="4" width="18" height="16" rx="2.5"/><path d="M9.5 4v16"/></svg></button>
     <div class="title" id="convTitle">homeLLM</div>
+    <button class="ib" id="openModels" title="模型管理"><svg class="icon" viewBox="0 0 24 24"><path d="M12 3l8 4.5v9L12 21l-8-4.5v-9L12 3zM4 7.5l8 4.5 8-4.5M12 12v9"/></svg></button>
     <button class="ib" id="openWeb" title="内置浏览器"><svg class="icon" viewBox="0 0 24 24"><circle cx="12" cy="12" r="9"/><path d="M3 12h18M12 3a14 14 0 0 1 0 18M12 3a14 14 0 0 0 0 18"/></svg></button>
     <button class="ib" id="openPanel" title="收起 / 展开状态栏"><svg class="icon" viewBox="0 0 24 24"><rect x="3" y="4" width="18" height="16" rx="2.5"/><path d="M7.5 9h2M11.5 9h5M7.5 12h2M11.5 12h5M7.5 15h2M11.5 15h5"/></svg></button>
   </div>
@@ -217,7 +251,8 @@ button:focus{outline:none}button:focus-visible{outline:2px solid #8a8a85;outline
         <div class="row">
           <button class="ib" id="attach" title="添加图片或文件"><svg class="icon" viewBox="0 0 24 24"><path d="M21 12.5l-8.5 8.5a6 6 0 0 1-8.5-8.5l9-9a4 4 0 0 1 5.7 5.7l-9 9a2 2 0 0 1-2.8-2.8l8.3-8.3"/></svg></button>
           <input type="file" id="file" multiple accept="image/*,.txt,.md,.py,.js,.ts,.json,.csv,.html,.css,.sh,.yaml,.yml,.toml,.log,.xml,.sql,.go,.rs,.java,.c,.cpp,.h,.swift,.rb" style="display:none">
-          <label class="pill" title="模型"><svg class="icon" viewBox="0 0 24 24" style="width:15px;height:15px"><rect x="4" y="4" width="16" height="16" rx="3"/><path d="M9 9h6v6H9z"/></svg><select id="model"></select></label>
+          <select id="model" style="display:none"></select>
+          <div class="picker" id="picker"><div class="cur" id="pickCur"><span class="dot"></span><span class="nm">选择模型</span><span class="car"></span></div></div>
           <label class="pill"><input type="checkbox" id="think"> 思考</label>
           <label class="pill"><input type="checkbox" id="web" checked> 联网</label>
           <span class="live" id="live"></span>
@@ -255,11 +290,23 @@ button:focus{outline:none}button:focus-visible{outline:2px solid #8a8a85;outline
       </div></div>
     <div class="card" data-card="mdl"><div class="h"><span class="chev"></span>模型<span class="sum" id="mdlCount"></span></div>
       <div class="body"><div id="models"></div>
-        <div class="dl"><input id="pullRepo" placeholder="HuggingFace 仓库，如 mlx-community/Qwen3-8B-4bit" spellcheck="false"><button class="mbtn" id="pullBtn">下载</button></div>
-        <div class="prog" id="pullProg" style="display:none"></div>
+        <div class="row two" style="padding-top:8px"><span></span><a href="#" id="toModels" style="color:var(--fg2);font-size:13px;text-decoration:none">管理模型 →</a></div>
       </div></div>
     <div class="card" data-card="calls"><div class="h"><span class="chev"></span>最近调用<span class="sum" id="callsSum"></span></div>
       <div class="body" id="calls"></div></div>
+  </aside>
+  <aside class="mpane" id="mpane">
+    <div class="mhd"><b>模型管理</b><span class="dim" id="mSum"></span><button class="ib" id="mClose" title="关闭" style="margin-left:auto"><svg class="icon" viewBox="0 0 24 24"><path d="M6 6l12 12M18 6L6 18"/></svg></button></div>
+    <div class="mbody">
+      <div class="msec">已安装</div>
+      <div id="mList"></div>
+      <div class="msec">下载新模型</div>
+      <div id="mReco"></div>
+      <div class="dl"><input id="mSearch" placeholder="搜索，如 qwen3 4bit，或直接贴仓库名" spellcheck="false"><button class="mbtn" id="mSearchBtn">搜索</button></div>
+      <div class="prog" id="pullProg" style="display:none"></div>
+      <div id="mResults"></div>
+      <p class="mnote">来源 HuggingFace，默认只找 MLX 格式。64 GB 内存建议 4bit 的 30B 级别以内；下载前会检查磁盘空间。</p>
+    </div>
   </aside>
   <aside class="browser" id="browser">
     <div class="bbar">
@@ -315,7 +362,7 @@ function saveLayout(){try{localStorage.setItem('homellm.layout',JSON.stringify({
 try{const L=JSON.parse(localStorage.getItem('homellm.layout')||'{}');if(L.side)document.body.classList.add('no-side');if(L.panel)document.body.classList.add('no-panel');}catch(_){}
 function syncBtns(){$('#openPanel').classList.toggle('on',!document.body.classList.contains('no-panel'));$('#openSide').classList.toggle('on',!document.body.classList.contains('no-side'));}
 $('#openSide').onclick=()=>{if(mobile())openSide();else{document.body.classList.toggle('no-side');saveLayout();syncBtns();}};
-$('#openPanel').onclick=()=>{if(document.body.classList.contains('web')){webOn(false);document.body.classList.remove('no-panel');saveLayout();syncBtns();if(mobile())document.body.classList.add('panel-open');return;}
+$('#openPanel').onclick=()=>{if(document.body.classList.contains('web')||document.body.classList.contains('mm')){webOn(false);mmOn(false);document.body.classList.remove('no-panel');saveLayout();syncBtns();if(mobile())document.body.classList.add('panel-open');return;}
   if(mobile())document.body.classList.add('panel-open');else{document.body.classList.toggle('no-panel');saveLayout();syncBtns();}};
 syncBtns();
 $('#scrim').onclick=closeAll;
@@ -338,20 +385,14 @@ async function refresh(){
   models=s.models;
   $('#mdlCount').textContent=models.filter(x=>x.loaded).length+' / '+models.length+' 在内存';
   $('#models').innerHTML=models.map(x=>{
-    const idle=x.loaded&&x.last_access?' · 闲置 '+fmtUp(s.now-x.last_access):'';
     const st=x.loading?'<span class="dot"></span>加载中':x.loaded?'<span class="dot ok"></span>在内存':'<span class="dot"></span>在硬盘';
-    return `<div class="mdl"><div class="n"><div class="id" title="${esc(x.id)}">${esc(x.id)}</div><div class="s">${st} · ${gb(x.size)}${idle}</div></div>
-      <button class="mbtn" data-act="${x.loaded?'unload':'load'}" data-id="${esc(x.id)}" ${x.loading?'disabled':''}>${x.loaded?'卸载':'加载'}</button>
-      <button class="mbtn danger" data-act="rm" data-id="${esc(x.id)}" title="删除（进废纸篓）">删</button></div>`;}).join('')||'<div class="empty">没有发现模型，在下面输入仓库名下载一个</div>';
-  $('#models').querySelectorAll('button').forEach(b=>b.onclick=async()=>{
-    if(b.dataset.act==='rm'){if(!b.dataset.armed){b.dataset.armed='1';b.classList.add('arm');b.textContent='确认删除';setTimeout(()=>{b.dataset.armed='';b.classList.remove('arm');b.textContent='删';},3000);return;}
-      b.disabled=true;b.textContent='…';const r=await api(`/api/models/${encodeURIComponent(b.dataset.id)}`,{method:'DELETE'});if(!r.ok)alert(await r.text());refresh();return;}
-    b.disabled=true;b.textContent='…';
-    const r=await api(`/api/models/${encodeURIComponent(b.dataset.id)}/${b.dataset.act}`,{method:'POST'});if(!r.ok)alert(await r.text());refresh();});
+    return `<div class="mdl"><div class="n"><div class="id" title="${esc(x.id)}">${esc(x.id)}</div><div class="s">${st} · ${gb(x.size)}</div></div></div>`;}).join('')||'<div class="empty">还没有模型</div>';
+  if(document.body.classList.contains('mm'))renderMList();
   const sel=$('#model'),keep=sel.value;
   sel.innerHTML=models.map(x=>`<option value="${esc(x.id)}">${esc(x.id)}${x.loaded?' ●':''}</option>`).join('');
   if(keep&&models.some(x=>x.id===keep))sel.value=keep;else{const l=models.find(x=>x.loaded);if(l)sel.value=l.id;}
   if(!keep&&sel.value)scheduleCtx();
+  renderPicker();
   $('#helloSub').textContent=models.some(x=>x.loaded)?'模型已在内存，立刻就能答。':'模型在硬盘上，第一句会先等十几秒加载。';
   $('#callsSum').textContent=s.calls.length?Math.round(s.calls[0].tps)+' tok/s · '+s.calls[0].time.slice(11,16):'无';
   $('#calls').innerHTML=s.calls.slice(0,12).map(c=>`<div class="call"><span>${c.time.slice(11,16)}</span><span class="c" title="${esc(c.model)}">${esc(c.model)}</span><span class="v">${Math.round(c.tps)} tok/s</span></div>`).join('')||'<div class="empty">还没有调用</div>';
@@ -370,13 +411,11 @@ loadCfg();
 // 网页里下载模型
 let pullTimer=null;
 async function pollPull(){const p=await (await api('/api/models/pull')).json();const el=$('#pullProg');
-  if(p.state==='running'){el.style.display='';const pct=p.total?Math.round(p.done/p.total*100):0;el.innerHTML=`下载 ${esc(p.id)} · ${gb(p.done)} / ${gb(p.total)} · ${pct}%<div class="bar"><i style="width:${pct}%;background:#3b82f6"></i></div>`;$('#pullBtn').disabled=true;pullTimer=setTimeout(pollPull,1500);}
-  else if(p.state==='done'){el.style.display='';el.textContent=(p.skipped?'已经有了 ':'下好了 ')+p.id+' · '+gb(p.size)+(p.rescan&&p.rescan!=='ok'?' · '+p.rescan:'');$('#pullBtn').disabled=false;refresh();}
-  else if(p.state==='error'){el.style.display='';el.innerHTML=`<span class="err">下载失败：${esc(p.error)}</span>`;$('#pullBtn').disabled=false;}
-  else{el.style.display='none';$('#pullBtn').disabled=false;}}
-$('#pullBtn').onclick=async()=>{const repo=$('#pullRepo').value.trim();if(!repo)return;const r=await api('/api/models/pull',{method:'POST',headers:{'content-type':'application/json'},body:JSON.stringify({repo})});
-  if(!r.ok){$('#pullProg').style.display='';$('#pullProg').innerHTML=`<span class="err">${esc((await r.text()).slice(0,160))}</span>`;return;}$('#pullRepo').value='';pollPull();};
-$('#pullRepo').addEventListener('keydown',e=>{if(e.key==='Enter')$('#pullBtn').click();});
+  if(p.state==='running'){el.style.display='';const pct=p.total?Math.round(p.done/p.total*100):0;el.innerHTML=`下载 ${esc(p.id)} · ${gb(p.done)} / ${gb(p.total)} · ${pct}%<div class="bar"><i style="width:${pct}%;background:#3b82f6"></i></div>`;pullTimer=setTimeout(pollPull,1500);}
+  else if(p.state==='done'){el.style.display='';el.textContent=(p.skipped?'已经有了 ':'下好了 ')+p.id+' · '+gb(p.size)+(p.loaded?' · 已加载进内存，直接聊就行':'')+(p.rescan&&p.rescan!=='ok'?' · '+p.rescan:'');
+    if(!pollPull.seen||pollPull.seen!==p.started){pollPull.seen=p.started;await refresh();if(models.some(m=>m.id===p.id)){$('#model').value=p.id;renderPicker();scheduleCtx();}}}
+  else if(p.state==='error'){el.style.display='';el.innerHTML=`<span class="err">下载失败：${esc(p.error)}</span>`;}
+  else{el.style.display='none';}}
 pollPull();
 try{const C=JSON.parse(localStorage.getItem('homellm.cards')||'null');if(C)document.querySelectorAll('.card').forEach(c=>{if(c.dataset.card in C)c.classList.toggle('open',!!C[c.dataset.card]);});}catch(_){}
 document.querySelectorAll('.card .h').forEach(h=>h.onclick=()=>{h.parentElement.classList.toggle('open');
@@ -384,7 +423,17 @@ document.querySelectorAll('.card .h').forEach(h=>h.onclick=()=>{h.parentElement.
 
 /* ---- 内置浏览器 ---- */
 const B={hist:[],i:-1};
-function webOn(on){document.body.classList.toggle('web',on);$('#openWeb').classList.toggle('on',on);if(on)document.body.classList.remove('panel-open');}
+function webOn(on){if(on)mmOn(false);document.body.classList.toggle('web',on);$('#openWeb').classList.toggle('on',on);if(on)document.body.classList.remove('panel-open');}
+let recoLoaded=false;
+function mmOn(on){if(on)webOn(false);document.body.classList.toggle('mm',on);$('#openModels').classList.toggle('on',on);if(on){document.body.classList.remove('panel-open');renderMList();if(!recoLoaded)loadReco();}}
+async function loadReco(){recoLoaded=true;$('#mReco').innerHTML='<div class="empty">正在拉推荐…</div>';
+  try{const list=await (await api('/api/models/recommend')).json();const have=new Set(models.map(m=>m.id));
+    $('#mReco').innerHTML=`<div class="msec" style="margin-top:4px">推荐 · 按下载量，估算能装进这台机器的</div>`+list.map(x=>`<div class="mr"><div class="n">${esc(x.id)}<div class="d">${kf(x.downloads)} 次下载 · 约 ${x.est_gb} GB${x.note?' · '+esc(x.note):''}</div></div>${have.has(x.local_id)?'<span class="d">已安装</span>':`<button class="mbtn" data-repo="${esc(x.id)}">下载</button>`}</div>`).join('');
+    $('#mReco').querySelectorAll('button').forEach(b=>b.onclick=()=>startPull(b.dataset.repo));}
+  catch(e){$('#mReco').innerHTML='';}}
+$('#openModels').onclick=()=>mmOn(!document.body.classList.contains('mm'));
+$('#mClose').onclick=()=>mmOn(false);
+$('#toModels').onclick=e=>{e.preventDefault();mmOn(true);};
 function bGo(url,push=true){
   if(!/^https?:\/\//i.test(url))url='https://'+url;
   if(push){B.hist=B.hist.slice(0,B.i+1);B.hist.push(url);B.i=B.hist.length-1;}
@@ -400,6 +449,52 @@ $('#bUrl').addEventListener('keydown',e=>{if(e.key==='Enter'){const v=e.target.v
 window.addEventListener('message',e=>{if(e.data&&e.data.homellm==='nav'&&e.data.url)bGo(e.data.url);});
 // 聊天里的链接：普通点击进内置浏览器，⌘/Ctrl 点击才开新标签
 $('#msgs').addEventListener('click',e=>{const a=e.target.closest('a[href^="http"]');if(!a||e.metaKey||e.ctrlKey||e.shiftKey)return;e.preventDefault();bGo(a.href);});
+
+/* ---- 模型管理面板 ---- */
+function renderMList(){
+  const n=models.filter(x=>x.loaded).length;$('#mSum').textContent=models.length?`${models.length} 个 · ${n} 个在内存`:'';
+  $('#mList').innerHTML=models.map(x=>{
+    const st=x.loading?'<span class="dot"></span>加载中':x.loaded?'<span class="dot ok"></span>在内存':'<span class="dot"></span>在硬盘';
+    const idle=x.loaded&&x.last_access?' · 闲置 '+fmtUp(Date.now()/1000-x.last_access):'';
+    return `<div class="mi" data-id="${esc(x.id)}"><div class="top"><div class="name">${esc(x.id)}</div><button class="ib more" title="更多">···</button></div>
+      <div class="sub">${st} · ${gb(x.size)}${idle}${x.context?' · 上下文 '+kf(x.context):''}</div>
+      <div class="ops"><button class="mbtn" data-act="${x.loaded?'unload':'load'}" ${x.loading?'disabled':''}>${x.loaded?'卸载':'加载进内存'}</button>
+        <button class="mbtn" data-act="use">在聊天里用</button><span class="sp"></span></div></div>`;}).join('')||'<div class="empty">还没有模型，在下面搜一个下载</div>';
+  $('#mList').querySelectorAll('.mi').forEach(el=>{const id=el.dataset.id;
+    el.querySelectorAll('.ops button').forEach(b=>b.onclick=async()=>{
+      if(b.dataset.act==='use'){$('#model').value=id;renderPicker();scheduleCtx();mmOn(false);return;}
+      b.disabled=true;b.textContent='…';const r=await api(`/api/models/${encodeURIComponent(id)}/${b.dataset.act}`,{method:'POST'});if(!r.ok)alert(await r.text());await refresh();});
+    el.querySelector('.more').onclick=e=>{e.stopPropagation();const r=e.target.getBoundingClientRect();showModelMenu(id,r.right,r.bottom+4);};});
+}
+function showModelMenu(id,x,y){
+  closeMenu();const m=document.createElement('div');m.className='menu';menuEl=m;
+  m.innerHTML=`<div class="item" data-act="copy"><span>复制名字</span></div><div class="sep"></div><div class="item danger" data-act="del"><span>删除模型</span></div>`;
+  document.body.appendChild(m);const w=m.offsetWidth,h=m.offsetHeight;m.style.left=Math.max(8,Math.min(x-w,innerWidth-w-8))+'px';m.style.top=(y+h>innerHeight-8?y-h-30:y)+'px';
+  m.onclick=async e=>{const it=e.target.closest('.item');if(!it)return;e.stopPropagation();
+    if(it.dataset.act==='copy'){try{await navigator.clipboard.writeText(id);}catch(_){}closeMenu();return;}
+    if(!it.dataset.armed){it.dataset.armed='1';it.classList.add('arm');it.firstElementChild.textContent='确认删除（进废纸篓）';return;}
+    it.firstElementChild.textContent='删除中…';const r=await api(`/api/models/${encodeURIComponent(id)}`,{method:'DELETE'});closeMenu();if(!r.ok)alert(await r.text());await refresh();};
+}
+// 搜索 + 下载
+async function doSearch(){const q=$('#mSearch').value.trim();if(!q)return;$('#mResults').innerHTML='<div class="empty">搜索中…</div>';
+  const r=await api('/api/models/search?q='+encodeURIComponent(q));if(!r.ok){$('#mResults').innerHTML=`<div class="empty err">${esc((await r.text()).slice(0,160))}</div>`;return;}
+  const list=await r.json();const have=new Set(models.map(m=>m.id));$('#mReco').innerHTML='';
+  $('#mResults').innerHTML=list.map(x=>`<div class="mr"><div class="n">${esc(x.id)}<div class="d">${kf(x.downloads)} 次下载${x.est_gb?' · 约 '+x.est_gb+' GB':''}${x.note?' · '+esc(x.note):''}</div></div>${have.has(x.local_id)?'<span class="d">已安装</span>':`<button class="mbtn" data-repo="${esc(x.id)}">下载</button>`}</div>`).join('')||'<div class="empty">没搜到，换个词</div>';
+  $('#mResults').querySelectorAll('button').forEach(b=>b.onclick=()=>startPull(b.dataset.repo));}
+$('#mSearchBtn').onclick=doSearch;$('#mSearch').addEventListener('keydown',e=>{if(e.key==='Enter')doSearch();});
+async function startPull(repo){const r=await api('/api/models/pull',{method:'POST',headers:{'content-type':'application/json'},body:JSON.stringify({repo})});
+  if(!r.ok){$('#pullProg').style.display='';$('#pullProg').innerHTML=`<span class="err">${esc((await r.text()).slice(0,160))}</span>`;return;}pollPull();}
+
+/* ---- 自画的模型选择器 ---- */
+function renderPicker(){const sel=$('#model');const m=models.find(x=>x.id===sel.value);
+  $('#pickCur').innerHTML=`<span class="dot ${m&&m.loaded?'ok':''}"></span><span class="nm">${m?esc(m.id):'选择模型'}</span><span class="car"></span>`;}
+$('#pickCur').onclick=e=>{e.stopPropagation();const old=$('#picker .pop');if(old){old.remove();return;}
+  const sel=$('#model');const pop=document.createElement('div');pop.className='pop';
+  pop.innerHTML=models.map(x=>`<div class="it ${x.id===sel.value?'on':''}" data-id="${esc(x.id)}"><span class="dot ${x.loaded?'ok':''}"></span><span class="n">${esc(x.id)}</span><span class="s">${x.loaded?'在内存':'在硬盘'} · ${gb(x.size)}</span></div>`).join('')+`<div class="foot">管理模型 →</div>`;
+  $('#picker').appendChild(pop);
+  pop.querySelectorAll('.it').forEach(it=>it.onclick=()=>{sel.value=it.dataset.id;renderPicker();scheduleCtx();pop.remove();});
+  pop.querySelector('.foot').onclick=()=>{pop.remove();mmOn(true);};};
+document.addEventListener('click',e=>{const p=$('#picker .pop');if(p&&!$('#picker').contains(e.target))p.remove();});
 
 /* ---- 上下文 ---- */
 const kf=n=>n>=1e6?(n/1e6).toFixed(1)+'M':n>=1e4?Math.round(n/1e3)+'k':n>=1e3?(n/1e3).toFixed(1)+'k':String(n);

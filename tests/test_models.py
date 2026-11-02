@@ -113,3 +113,10 @@ async def test_use_unloads_others(monkeypatch):
     assert calls == [("unload", "a"), ("load", "b")] and r["unloaded"] == ["a"]
     with pytest.raises(M.ModelError, match="没有 zzz"):
         await M.use("zzz")
+
+
+def test_estimate_gb():
+    assert M.estimate_gb("mlx-community/Qwen3.6-35B-A3B-4bit") == 19.2
+    assert M.estimate_gb("mlx-community/Qwen3-8B-4bit") == 4.4
+    assert M.estimate_gb("mlx-community/Llama-3.2-3B-Instruct-bf16") == 6.6
+    assert M.estimate_gb("mlx-community/whisper-large") is None

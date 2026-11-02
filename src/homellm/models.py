@@ -299,11 +299,96 @@ def start_pull(repo_id: str, name: str | None = None) -> dict:
                 how = "ok"
             except Exception as e:  # noqa: BLE001
                 how = f"rescan 失败：{e}"
+            loaded = False
+            if how == "ok":
+                try:
+                    asyncio.run(use(name))   # 下完直接加载进内存，别的卸掉，马上能聊
+                    loaded = True
+                except Exception:  # noqa: BLE001
+                    pass
             with _pull_lock:
-                _pull.update({"state": "done", "size": dir_size(dest), "rescan": how})
+                _pull.update({"state": "done", "size": dir_size(dest), "rescan": how, "loaded": loaded})
         except Exception as e:  # noqa: BLE001
             with _pull_lock:
                 _pull.update({"state": "error", "error": str(e)})
 
     threading.Thread(target=run, daemon=True).start()
     return pull_status()
+
+
+def search_hub(query: str, limit: int = 12) -> list[dict]:
+    """在 HuggingFace 上找 MLX 模型。默认只看 mlx-community，带别的作者名就全站搜。"""
+    from huggingface_hub import HfApi
+    api = HfApi()
+    q = query.strip()
+    kw = {"sort": "downloads", "limit": limit}
+    if "/" in q:
+        author, _, rest = q.partition("/")
+        kw["author"] = author
+        kw["search"] = rest
+    else:
+        kw["search"] = q
+        kw["filter"] = "mlx"
+    out = []
+    for m in api.list_models(**kw):
+        if _NOT_CHAT.search(m.id):
+            continue
+        out.append(_annotate({"id": m.id, "downloads": getattr(m, "downloads", 0) or 0,
+                              "likes": getattr(m, "likes", 0) or 0}))
+    return out
+
+
+# 不是聊天模型的：嵌入、语音、图像生成、重排
+_NOT_CHAT = re.compile(r"embed|whisper|tts|chatterbox|rerank|clip|parakeet|flux|stable-diffusion|sdxl|bert|wav2vec|voice|speech|kokoro|qwen-image|dwq", re.I)
+
+_PARAMS = re.compile(r"(\d+(?:\.\d+)?)B(?:-A(\d+(?:\.\d+)?)B)?", re.I)
+_BITS = re.compile(r"(\d)bit|bf16|fp16|q(\d)", re.I)
+
+
+def estimate_gb(repo_id: str) -> float | None:
+    """从名字估模型占内存：参数量 × 每参数字节数 × 1.1。35B-A3B-4bit → 约 20 GB。只是估算。"""
+    name = repo_id.split("/")[-1]
+    pm = _PARAMS.search(name)
+    if not pm:
+        return None
+    params = float(pm.group(1))
+    bm = _BITS.search(name)
+    bits = 16
+    if bm:
+        bits = int(bm.group(1) or bm.group(2) or 16) if (bm.group(1) or bm.group(2)) else 16
+    return round(params * bits / 8 * 1.1, 1)
+
+
+def _annotate(item: dict) -> dict:
+    import psutil
+    total_gb = psutil.virtual_memory().total / 1073741824
+    est = estimate_gb(item["id"])
+    item["est_gb"] = est
+    item["local_id"] = name_for(item["id"])
+    if est is None:
+        item["note"] = "大小未知"
+    elif est > total_gb * 0.7:
+        item["note"] = f"太大，{int(total_gb)} GB 机器放不下"
+    elif est > total_gb * 0.45:
+        item["note"] = "能跑，但别同时开别的大模型"
+    else:
+        item["note"] = ""
+    return item
+
+
+def recommend(limit: int = 8) -> list[dict]:
+    """推荐：mlx-community 里下载最多的 4bit 模型，去掉装不下的。"""
+    from huggingface_hub import HfApi
+    api = HfApi()
+    seen, out = set(), []
+    for q in ("4bit", "A3B-4bit", "8B-4bit", "Instruct-4bit"):
+        for m in api.list_models(author="mlx-community", search=q, sort="downloads", limit=30):
+            if m.id in seen or _NOT_CHAT.search(m.id):
+                continue
+            seen.add(m.id)
+            it = _annotate({"id": m.id, "downloads": getattr(m, "downloads", 0) or 0, "likes": getattr(m, "likes", 0) or 0})
+            if it["est_gb"] is None or "放不下" in it["note"]:
+                continue
+            out.append(it)
+    out.sort(key=lambda x: -x["downloads"])
+    return out[:limit]
