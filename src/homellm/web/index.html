@@ -79,6 +79,7 @@ button{background:none;border:0;cursor:pointer;border-radius:8px}
 .m-ai pre{background:#f6f6f4;border:1px solid var(--line);border-radius:10px;padding:12px 14px;overflow:auto;margin:0 0 12px}
 .m-ai pre code{background:none;padding:0;font-size:13px}
 .m-ai strong{font-weight:600}
+.m-ai a{color:#1d4ed8;text-decoration:underline;text-underline-offset:2px;word-break:break-all}.m-ai a:hover{color:#1e40af}
 .think{margin-bottom:10px}
 .think summary{cursor:pointer;color:var(--fg3);font-size:13px;list-style:none;display:inline-flex;align-items:center;gap:6px;padding:4px 8px;border-radius:6px}
 .think summary:hover{background:var(--hover)}.think summary::-webkit-details-marker{display:none}
@@ -241,7 +242,13 @@ function md(src){
   });
   return out;
 }
-function inline(s){return esc(s).replace(/`([^`]+)`/g,'<code>$1</code>').replace(/\*\*([^*]+)\*\*/g,'<strong>$1</strong>');}
+function inline(s){
+  s=esc(s);const links=[];const hold=h=>{links.push(h);return '\u0000'+(links.length-1)+'\u0000';};
+  // 先收 [文字](网址)，再收裸网址，最后放回去，避免网址里的符号被当成别的语法
+  s=s.replace(/\[([^\]]+)\]\((https?:\/\/[^\s)]+)\)/g,(m,t,u)=>hold(`<a href="${u}" target="_blank" rel="noopener">${t}</a>`));
+  s=s.replace(/(^|[^"'>\w])(https?:\/\/[^\s<)\]）】，。、；：]+)/g,(m,pre,u)=>pre+hold(`<a href="${u}" target="_blank" rel="noopener">${u}</a>`));
+  s=s.replace(/`([^`]+)`/g,'<code>$1</code>').replace(/\*\*([^*]+)\*\*/g,'<strong>$1</strong>');
+  return s.replace(/\u0000(\d+)\u0000/g,(m,i)=>links[+i]);}
 
 /* ---- 手机抽屉 ---- */
 const openSide=()=>document.body.classList.add('side-open'), closeAll=()=>document.body.classList.remove('side-open','panel-open');
