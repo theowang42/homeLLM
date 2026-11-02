@@ -16,7 +16,7 @@ CREATE TABLE IF NOT EXISTS conversations (
 CREATE TABLE IF NOT EXISTS messages (
   id INTEGER PRIMARY KEY AUTOINCREMENT, conv_id TEXT NOT NULL,
   role TEXT NOT NULL, content TEXT NOT NULL, reasoning TEXT,
-  stats TEXT, created REAL NOT NULL,
+  stats TEXT, attachments TEXT, created REAL NOT NULL,
   FOREIGN KEY(conv_id) REFERENCES conversations(id) ON DELETE CASCADE);
 CREATE INDEX IF NOT EXISTS idx_msg_conv ON messages(conv_id, id);
 """
@@ -39,6 +39,9 @@ class Store:
         for col in ("pinned", "archived"):
             if col not in cols:
                 self.db.execute(f"ALTER TABLE conversations ADD COLUMN {col} INTEGER NOT NULL DEFAULT 0")
+        mcols = {r[1] for r in self.db.execute("PRAGMA table_info(messages)")}
+        if "attachments" not in mcols:
+            self.db.execute("ALTER TABLE messages ADD COLUMN attachments TEXT")
         self.db.commit()
 
     # ---- 会话 ----
@@ -93,22 +96,41 @@ class Store:
     # ---- 消息 ----
     def messages(self, cid: str) -> list[dict]:
         rows = self.db.execute(
-            "SELECT id, role, content, reasoning, stats, created FROM messages "
+            "SELECT id, role, content, reasoning, stats, attachments, created FROM messages "
             "WHERE conv_id=? ORDER BY id", (cid,)).fetchall()
         out = []
         for r in rows:
             d = dict(r)
             d["stats"] = json.loads(d["stats"]) if d["stats"] else None
+            d["attachments"] = json.loads(d["attachments"]) if d["attachments"] else []
             out.append(d)
         return out
 
+    def truncate_from(self, cid: str, mid: int) -> int:
+        """删掉这条及之后的所有消息（编辑 / 重新生成用）。返回删了几条。"""
+        cur = self.db.execute("DELETE FROM messages WHERE conv_id=? AND id>=?", (cid, mid))
+        self.db.commit()
+        return cur.rowcount
+
+    def drop_trailing_assistant(self, cid: str) -> int:
+        """把末尾连续的模型回复删掉，留到最后一条用户消息。"""
+        msgs = self.messages(cid)
+        n = 0
+        while msgs and msgs[-1]["role"] == "assistant":
+            self.db.execute("DELETE FROM messages WHERE id=?", (msgs.pop()["id"],))
+            n += 1
+        self.db.commit()
+        return n
+
     def add_message(self, cid: str, role: str, content: str,
-                    reasoning: str | None = None, stats: dict | None = None) -> int:
+                    reasoning: str | None = None, stats: dict | None = None,
+                    attachments: list | None = None) -> int:
         now = time.time()
         cur = self.db.execute(
-            "INSERT INTO messages (conv_id, role, content, reasoning, stats, created) "
-            "VALUES (?,?,?,?,?,?)",
-            (cid, role, content, reasoning, json.dumps(stats) if stats else None, now))
+            "INSERT INTO messages (conv_id, role, content, reasoning, stats, attachments, created) "
+            "VALUES (?,?,?,?,?,?,?)",
+            (cid, role, content, reasoning, json.dumps(stats) if stats else None,
+             json.dumps(attachments, ensure_ascii=False) if attachments else None, now))
         # 第一条用户消息当标题
         if role == "user":
             n = self.db.execute(

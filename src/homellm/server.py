@@ -1,17 +1,22 @@
 """homellm 网页后端：面板状态 + 聊天代理 + 聊天记录。"""
 import asyncio
+import base64
+import hashlib
 import json
+import mimetypes
+import os
+import subprocess
 import time
 from datetime import datetime
 from pathlib import Path
 
 import httpx
-from fastapi import FastAPI, HTTPException, Request
+from fastapi import FastAPI, HTTPException, Request, UploadFile
 from fastapi.responses import FileResponse, HTMLResponse, JSONResponse, RedirectResponse, StreamingResponse
 from pydantic import BaseModel
 
-from . import auth, calls, omlx, sysinfo, tools
-from .store import Store
+from . import auth, calls, models as mdl, omlx, sysinfo, tools
+from .store import HOME, Store
 
 WEB = Path(__file__).parent / "web"
 app = FastAPI(title="homellm")
@@ -29,9 +34,38 @@ button{margin-top:12px;width:100%;font:inherit;padding:10px;border:0;border-radi
 if(r.ok)location.href='/';else document.getElementById('err').textContent='密码不对';};</script></body></html>"""
 
 
+CONFIG_PATH = HOME / "config.json"
+
+
+def load_config() -> dict:
+    try:
+        return json.loads(CONFIG_PATH.read_text())
+    except Exception:  # noqa: BLE001
+        return {}
+
+
+def save_config(d: dict) -> None:
+    CONFIG_PATH.parent.mkdir(parents=True, exist_ok=True)
+    CONFIG_PATH.write_text(json.dumps(d, ensure_ascii=False, indent=2))
+
+
+def _is_private_ok(ip: str) -> bool:
+    """局域网关掉时，只放行本机和 Tailscale（100.64.0.0/10，WireGuard 加密）。"""
+    import ipaddress
+    try:
+        a = ipaddress.ip_address(ip.split("%")[0])
+    except ValueError:
+        return False
+    return a.is_loopback or a in ipaddress.ip_network("100.64.0.0/10") or a in ipaddress.ip_network("fd7a:115c:a1e0::/48")
+
+
 @app.middleware("http")
 async def require_login(request: Request, call_next):
     path = request.url.path
+    if load_config().get("lan", True) is False:
+        ip = request.client.host if request.client else ""
+        if not _is_private_ok(ip):
+            return HTMLResponse("<p style='font:15px -apple-system,sans-serif;padding:24px'>局域网访问已关闭，请走 Tailscale。</p>", status_code=403)
     if path in ("/login", "/api/login") or auth.check(request.cookies.get(auth.COOKIE)):
         return await call_next(request)
     if path.startswith("/api/"):
@@ -224,9 +258,19 @@ class ChatIn(BaseModel):
     model: str
     thinking: bool = False
     web: bool = True
+    attachments: list[dict] = []
+
+
+class RegenIn(BaseModel):
+    model: str
+    thinking: bool = False
+    web: bool = True
 
 
 MAX_TOOL_ROUNDS = 5
+FILES_DIR = HOME / "files"
+_stop_flags: set[str] = set()
+TEXT_EXT = {".txt", ".md", ".py", ".js", ".ts", ".json", ".csv", ".html", ".css", ".sh", ".yaml", ".yml", ".toml", ".log", ".xml", ".sql", ".go", ".rs", ".java", ".c", ".cpp", ".h", ".swift", ".rb"}
 
 
 def _system_prompt() -> str:
@@ -235,102 +279,262 @@ def _system_prompt() -> str:
             "需要最新信息或不确定的事实时用 web_search；引用网页时给出链接。")
 
 
-@app.post("/api/conversations/{cid}/chat")
-async def chat(cid: str, body: ChatIn):
-    """存用户消息 → 带历史问 oMLX → 模型要用工具就执行再问 → 流式转发 → 存回复。"""
-    conv = store.get_conversation(cid)
-    if not conv:
-        raise HTTPException(404, "没有这个对话")
-    store.add_message(cid, "user", body.content)
-    store.set_model(cid, body.model)
+def _message_for_model(m: dict) -> dict:
+    """数据库里的消息 → 发给模型的格式。图片变成 image_url，文本文件直接贴进去。"""
+    atts = m.get("attachments") or []
+    if not atts:
+        return {"role": m["role"], "content": m["content"]}
+    parts, extra = [], []
+    for a in atts:
+        path = FILES_DIR / a["file"]
+        if not path.exists():
+            continue
+        if a["type"].startswith("image/"):
+            b64 = base64.b64encode(path.read_bytes()).decode()
+            parts.append({"type": "image_url", "image_url": {"url": f"data:{a['type']};base64,{b64}"}})
+        else:
+            try:
+                extra.append(f"\n\n[文件 {a['name']}]\n```\n{path.read_text(errors='replace')[:40000]}\n```")
+            except Exception:  # noqa: BLE001
+                continue
+    text = (m["content"] or "") + "".join(extra)
+    if parts:
+        parts.append({"type": "text", "text": text or "（看图）"})
+        return {"role": m["role"], "content": parts}
+    return {"role": m["role"], "content": text}
+
+
+async def _stream_reply(cid: str, model: str, thinking: bool, web: bool):
+    """带全部历史问 oMLX，模型要用工具就执行再问，流式转发，结束（或被打断）时存回复。"""
     messages = [{"role": "system", "content": _system_prompt()}]
-    messages += [{"role": m["role"], "content": m["content"]} for m in store.messages(cid)]
+    messages += [_message_for_model(m) for m in store.messages(cid)]
 
-    async def gen():
-        def sse(obj):
-            return f"data: {json.dumps(obj, ensure_ascii=False)}\n\n"
+    def sse(obj):
+        return f"data: {json.dumps(obj, ensure_ascii=False)}\n\n"
 
-        t0 = time.time()
-        first = None
-        content, reasoning, steps = [], [], []
-        usage = None
-        rounds = 0
-        try:
-            while True:
-                payload = {
-                    "model": body.model,
-                    "messages": messages,
-                    "chat_template_kwargs": {"enable_thinking": body.thinking},
-                }
-                if body.web:
-                    payload["tools"] = tools.TOOLS
-                calls_acc: dict[int, dict] = {}
-                round_text = []
-                async for chunk in omlx.chat_stream(payload):
-                    if chunk.get("usage"):
-                        usage = chunk["usage"]
-                    for ch in chunk.get("choices") or []:
-                        d = ch.get("delta") or {}
-                        if d.get("reasoning_content"):
-                            if first is None:
-                                first = time.time() - t0
-                            reasoning.append(d["reasoning_content"])
-                            yield sse({"t": "r", "d": d["reasoning_content"]})
-                        if d.get("content"):
-                            if first is None:
-                                first = time.time() - t0
-                            content.append(d["content"])
-                            round_text.append(d["content"])
-                            yield sse({"t": "c", "d": d["content"]})
-                        for tc in d.get("tool_calls") or []:
-                            slot = calls_acc.setdefault(tc.get("index", 0),
-                                                        {"id": None, "name": "", "args": ""})
-                            if tc.get("id"):
-                                slot["id"] = tc["id"]
-                            fn = tc.get("function") or {}
-                            if fn.get("name"):
-                                slot["name"] = fn["name"]
-                            if fn.get("arguments"):
-                                slot["args"] += fn["arguments"]
-                if not calls_acc or rounds >= MAX_TOOL_ROUNDS:
-                    break
-                rounds += 1
-                tool_calls = []
-                for i, c in sorted(calls_acc.items()):
-                    c["id"] = c["id"] or f"call_{rounds}_{i}"
-                    tool_calls.append({"id": c["id"], "type": "function",
-                                       "function": {"name": c["name"], "arguments": c["args"] or "{}"}})
-                messages.append({"role": "assistant", "content": "".join(round_text) or None,
-                                 "tool_calls": tool_calls})
-                for c in [calls_acc[k] for k in sorted(calls_acc)]:
-                    try:
-                        args = json.loads(c["args"]) if c["args"] else {}
-                    except json.JSONDecodeError:
-                        args = {}
-                    desc = tools.describe(c["name"], args)
-                    steps.append(desc)
-                    yield sse({"t": "tool", "d": desc})
-                    result = await tools.run_tool(c["name"], args)
-                    yield sse({"t": "tool_done", "d": desc, "n": len(result)})
-                    messages.append({"role": "tool", "tool_call_id": c["id"],
-                                     "name": c["name"], "content": result})
-        except Exception as e:  # noqa: BLE001
-            yield sse({"t": "error", "d": str(e)})
-            if not content:
-                return
+    t0 = time.time()
+    first = None
+    content, reasoning, steps = [], [], []
+    usage = None
+    rounds = 0
+    saved = False
+    stopped = False
+    _stop_flags.discard(cid)
+
+    def save(stopped=False):
+        nonlocal saved
+        if saved:
+            return
+        saved = True
+        if not content and not stopped:
+            return
         total = time.time() - t0
         n = (usage or {}).get("completion_tokens")
-        stats = {
-            "model": body.model,
-            "tokens": n,
-            "prompt_tokens": (usage or {}).get("prompt_tokens"),
-            "ttft": round(first, 2) if first is not None else None,
-            "seconds": round(total, 2),
-            "tps": round(n / (total - (first or 0)), 1) if n and total > (first or 0) else None,
-            "steps": steps,
-        }
-        store.add_message(cid, "assistant", "".join(content), "".join(reasoning) or None, stats)
-        yield sse({"t": "done", "stats": stats})
+        stats = {"model": model, "tokens": n, "prompt_tokens": (usage or {}).get("prompt_tokens"),
+                 "ttft": round(first, 2) if first is not None else None, "seconds": round(total, 2),
+                 "tps": round(n / (total - (first or 0)), 1) if n and total > (first or 0) else None,
+                 "steps": steps, "stopped": stopped}
+        store.add_message(cid, "assistant", "".join(content) or "（已停止）", "".join(reasoning) or None, stats)
+        return stats
 
-    return StreamingResponse(gen(), media_type="text/event-stream",
+    try:
+        while True:
+            payload = {"model": model, "messages": messages,
+                       "chat_template_kwargs": {"enable_thinking": thinking}}
+            if web:
+                payload["tools"] = tools.TOOLS
+            calls_acc: dict[int, dict] = {}
+            round_text = []
+            async for chunk in omlx.chat_stream(payload):
+                if cid in _stop_flags:
+                    # 用户点了停止：退出流（上下文退出会关掉到 oMLX 的连接，它那边也会停）
+                    stopped = True
+                    _stop_flags.discard(cid)
+                    break
+                if chunk.get("usage"):
+                    usage = chunk["usage"]
+                for ch in chunk.get("choices") or []:
+                    d = ch.get("delta") or {}
+                    if d.get("reasoning_content"):
+                        if first is None:
+                            first = time.time() - t0
+                        reasoning.append(d["reasoning_content"])
+                        yield sse({"t": "r", "d": d["reasoning_content"]})
+                    if d.get("content"):
+                        if first is None:
+                            first = time.time() - t0
+                        content.append(d["content"])
+                        round_text.append(d["content"])
+                        yield sse({"t": "c", "d": d["content"]})
+                    for tc in d.get("tool_calls") or []:
+                        slot = calls_acc.setdefault(tc.get("index", 0), {"id": None, "name": "", "args": ""})
+                        if tc.get("id"):
+                            slot["id"] = tc["id"]
+                        fn = tc.get("function") or {}
+                        if fn.get("name"):
+                            slot["name"] = fn["name"]
+                        if fn.get("arguments"):
+                            slot["args"] += fn["arguments"]
+            if stopped or not calls_acc or rounds >= MAX_TOOL_ROUNDS:
+                break
+            rounds += 1
+            tool_calls = []
+            for i, c in sorted(calls_acc.items()):
+                c["id"] = c["id"] or f"call_{rounds}_{i}"
+                tool_calls.append({"id": c["id"], "type": "function",
+                                   "function": {"name": c["name"], "arguments": c["args"] or "{}"}})
+            messages.append({"role": "assistant", "content": "".join(round_text) or None, "tool_calls": tool_calls})
+            for c in [calls_acc[k] for k in sorted(calls_acc)]:
+                try:
+                    args = json.loads(c["args"]) if c["args"] else {}
+                except json.JSONDecodeError:
+                    args = {}
+                desc = tools.describe(c["name"], args)
+                steps.append(desc)
+                yield sse({"t": "tool", "d": desc})
+                result = await tools.run_tool(c["name"], args)
+                yield sse({"t": "tool_done", "d": desc, "n": len(result)})
+                messages.append({"role": "tool", "tool_call_id": c["id"], "name": c["name"], "content": result})
+    except (asyncio.CancelledError, GeneratorExit):
+        # 用户点了停止（浏览器断开），把已经生成的部分存下来
+        save(stopped=True)
+        raise
+    except Exception as e:  # noqa: BLE001
+        yield sse({"t": "error", "d": str(e)})
+        if not content:
+            return
+    stats = save(stopped=stopped)
+    yield sse({"t": "done", "stats": stats})
+
+
+def _streaming(gen):
+    return StreamingResponse(gen, media_type="text/event-stream",
                              headers={"Cache-Control": "no-cache", "X-Accel-Buffering": "no"})
+
+
+@app.post("/api/conversations/{cid}/chat")
+async def chat(cid: str, body: ChatIn):
+    if not store.get_conversation(cid):
+        raise HTTPException(404, "没有这个对话")
+    store.add_message(cid, "user", body.content, attachments=body.attachments or None)
+    store.set_model(cid, body.model)
+    return _streaming(_stream_reply(cid, body.model, body.thinking, body.web))
+
+
+@app.post("/api/conversations/{cid}/stop")
+async def stop(cid: str):
+    _stop_flags.add(cid)
+    return {"ok": True}
+
+
+@app.post("/api/conversations/{cid}/regenerate")
+async def regenerate(cid: str, body: RegenIn):
+    """删掉末尾的模型回复，用同一条用户消息再答一次。"""
+    if not store.get_conversation(cid):
+        raise HTTPException(404, "没有这个对话")
+    store.drop_trailing_assistant(cid)
+    msgs = store.messages(cid)
+    if not msgs or msgs[-1]["role"] != "user":
+        raise HTTPException(400, "没有可以重答的消息")
+    store.set_model(cid, body.model)
+    return _streaming(_stream_reply(cid, body.model, body.thinking, body.web))
+
+
+@app.delete("/api/conversations/{cid}/messages/{mid}")
+async def delete_from(cid: str, mid: int):
+    """删掉这条及之后的消息（编辑用：前端随后把改过的内容当新消息发）。"""
+    n = store.truncate_from(cid, mid)
+    return {"deleted": n}
+
+
+# ---- 附件 ----
+@app.post("/api/upload")
+async def upload(file: UploadFile):
+    data = await file.read()
+    if len(data) > 25 * 1024 * 1024:
+        raise HTTPException(413, "文件太大（25MB 以内）")
+    ctype = file.content_type or mimetypes.guess_type(file.filename or "")[0] or "application/octet-stream"
+    ext = os.path.splitext(file.filename or "")[1].lower()
+    if not ctype.startswith("image/") and ext not in TEXT_EXT:
+        raise HTTPException(415, "只支持图片和文本类文件（PDF 暂不支持）")
+    FILES_DIR.mkdir(parents=True, exist_ok=True)
+    name = hashlib.sha256(data).hexdigest()[:20] + (ext or mimetypes.guess_extension(ctype) or "")
+    (FILES_DIR / name).write_bytes(data)
+    return {"file": name, "name": file.filename, "type": ctype, "size": len(data), "url": f"/api/files/{name}"}
+
+
+@app.get("/api/files/{name}")
+async def get_file(name: str):
+    if "/" in name or ".." in name:
+        raise HTTPException(400)
+    p = FILES_DIR / name
+    if not p.exists():
+        raise HTTPException(404)
+    return FileResponse(p)
+
+
+# ---- 模型：网页里下载 / 删除 ----
+class PullIn(BaseModel):
+    repo: str
+    name: str | None = None
+
+
+@app.post("/api/models/pull")
+async def api_pull(body: PullIn):
+    try:
+        job = mdl.start_pull(body.repo, body.name)
+    except mdl.ModelError as e:
+        raise HTTPException(400, str(e))
+    return job
+
+
+@app.get("/api/models/pull")
+async def api_pull_status():
+    return mdl.pull_status()
+
+
+@app.delete("/api/models/{model_id}")
+async def api_rm(model_id: str):
+    try:
+        r = await mdl.rm(model_id)
+        await mdl.rescan()
+    except mdl.ModelError as e:
+        raise HTTPException(400, str(e))
+    return r
+
+
+# ---- oMLX 重启 / 访问范围 ----
+@app.post("/api/omlx/restart")
+async def api_omlx_restart():
+    uid = os.getuid()
+    r = subprocess.run(["launchctl", "kickstart", "-k", f"gui/{uid}/sh.brew.omlx"], capture_output=True, text=True)
+    if r.returncode != 0:
+        r = subprocess.run(["brew", "services", "restart", "jundot/omlx/omlx"], capture_output=True, text=True)
+        if r.returncode != 0:
+            raise HTTPException(500, (r.stderr or r.stdout).strip()[:300])
+    for _ in range(60):
+        await asyncio.sleep(1)
+        try:
+            await omlx.status()
+            return {"ok": True}
+        except Exception:  # noqa: BLE001
+            continue
+    raise HTTPException(504, "重启后 60 秒内没起来，看 ~/.omlx/logs/server.log")
+
+
+class LanIn(BaseModel):
+    lan: bool
+
+
+@app.get("/api/config")
+async def api_config():
+    c = load_config()
+    return {"lan": c.get("lan", True)}
+
+
+@app.post("/api/config")
+async def api_config_set(body: LanIn):
+    c = load_config()
+    c["lan"] = body.lan
+    save_config(c)
+    return {"lan": body.lan}

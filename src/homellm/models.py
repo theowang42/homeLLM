@@ -136,7 +136,22 @@ def _silent_tqdm():
 
 # ---------- 让 oMLX 重新扫描 ----------
 async def rescan() -> str:
-    """oMLX 只在启动时扫目录。先试管理接口 reload；不行就重启服务（已加载的模型会被卸掉）。"""
+    """oMLX 只在启动时扫目录。先试管理接口 reload；不行就重启服务。
+    两种方式都会把已加载的模型卸掉，所以记下来，完事再加载回去。"""
+    try:
+        was_loaded = [m["id"] for m in await omlx.models() if m["loaded"]]
+    except Exception:  # noqa: BLE001
+        was_loaded = []
+    how = await _rescan_raw()
+    for mid in was_loaded:
+        try:
+            await omlx.load(mid)
+        except Exception:  # noqa: BLE001
+            pass
+    return how
+
+
+async def _rescan_raw() -> str:
     try:
         async with httpx.AsyncClient(timeout=30) as c:
             r = await c.post(omlx.OMLX_URL + "/admin/api/login", json={"api_key": omlx.api_key()})
@@ -220,3 +235,75 @@ async def rm(name: str) -> dict:
     dest = TRASH / f"{name}-{time.strftime('%Y%m%d-%H%M%S')}"
     shutil.move(str(p), dest)
     return {"id": name, "how": "trashed", "target": str(dest)}
+
+
+# ---------- 网页里下载：后台线程 + 进度 ----------
+import threading
+
+_pull: dict = {"state": "idle"}  # idle | running | done | error
+_pull_lock = threading.Lock()
+
+
+def pull_status() -> dict:
+    with _pull_lock:
+        return dict(_pull)
+
+
+def start_pull(repo_id: str, name: str | None = None) -> dict:
+    """起一个后台线程下载；同一时间只允许一个。进度靠 tqdm 回调写进 _pull。"""
+    with _pull_lock:
+        if _pull.get("state") == "running":
+            raise ModelError(f"正在下载 {_pull.get('repo')}，等它完成")
+    if not repo_id or "/" not in repo_id:
+        raise ModelError("要给 HuggingFace 仓库名，形如 mlx-community/Qwen3.6-35B-A3B-4bit")
+    name = name or name_for(repo_id)
+    model_dir(name)  # 校验名字
+    with _pull_lock:
+        _pull.clear()
+        _pull.update({"state": "running", "repo": repo_id, "id": name, "done": 0, "total": 0, "started": time.time()})
+
+    def progress_tqdm():
+        from tqdm import tqdm
+
+        class P(tqdm):
+            def update(self, n=1):
+                super().update(n)
+                # 只看字节级的总进度条（huggingface_hub 的 "Fetching" 是文件数，unit 不是 B）
+                if self.unit == "B" and self.total:
+                    with _pull_lock:
+                        _pull["done"] = int(self.n)
+                        _pull["total"] = int(self.total)
+        return P
+
+    def run():
+        try:
+            need, files = repo_size(repo_id)
+            if not any(f.endswith(".safetensors") for f in files):
+                raise ModelError(f"{repo_id} 里没有 safetensors 权重，可能不是 MLX 模型")
+            dest = model_dir(name)
+            if dest.exists() and is_complete(dest):
+                with _pull_lock:
+                    _pull.update({"state": "done", "skipped": True, "size": dir_size(dest)})
+                return
+            check_disk(max(0, need - (dir_size(dest) if dest.exists() else 0)))
+            with _pull_lock:
+                _pull["total"] = need
+            from huggingface_hub import snapshot_download
+            snapshot_download(repo_id, local_dir=dest, allow_patterns=WEIGHT_PATTERNS,
+                              max_workers=4, tqdm_class=progress_tqdm())
+            if not is_complete(dest):
+                raise ModelError("下载完了但目录不完整，再试一次")
+            (dest / ".homellm.json").write_text(json.dumps({"repo": repo_id, "pulled": time.strftime("%Y-%m-%d %H:%M")}, ensure_ascii=False))
+            try:
+                asyncio.run(rescan())
+                how = "ok"
+            except Exception as e:  # noqa: BLE001
+                how = f"rescan 失败：{e}"
+            with _pull_lock:
+                _pull.update({"state": "done", "size": dir_size(dest), "rescan": how})
+        except Exception as e:  # noqa: BLE001
+            with _pull_lock:
+                _pull.update({"state": "error", "error": str(e)})
+
+    threading.Thread(target=run, daemon=True).start()
+    return pull_status()
