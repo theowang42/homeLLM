@@ -14,6 +14,16 @@ curl -fsSL https://raw.githubusercontent.com/theowang42/homellm/main/install.sh 
 
 > 开发中。还没发 GitHub，上面的地址暂时不可用；在仓库目录里跑 `./install.sh` 效果一样。
 
+## Mac App
+
+不想开浏览器？`mac/` 里有一个 Swift + WebKit 的壳，编译出来 1 MB，放进 Dock 点开就是上面的网页。不用 Xcode，装了 Command Line Tools 就能编：
+
+```bash
+./mac/build.sh && cp -R mac/dist/homeLLM.app /Applications/
+```
+
+为什么不用 Electron：这个 App 只为 Mac，系统自带 WebKit；Electron 是给跨平台用的，要多背一个 Chromium。
+
 ## 开发者
 
 ```bash
@@ -61,5 +71,12 @@ src/homellm/
 - 聊天内容只在这台机器和你的设备之间走。Tailscale 全程加密；局域网是明文 http，家里用没事，不放心就在面板里关掉"局域网访问"，只留 Tailscale。
 - 开着"联网"时，**搜索词**会发给 Exa，读网页会直接访问那个网站；聊天内容本身不发出去。不想要就关掉联网。
 - 数据都在 `~/.homellm/`，不在代码仓库里。
+
+```
+mac/
+  main.swift    WebKit 壳：窗口、菜单、外链交给默认浏览器、选文件
+  make_icon.py  画图标
+  build.sh      编译成 homeLLM.app
+```
 
 计划见 [PLAN.md](PLAN.md)。
