@@ -21,14 +21,19 @@ button{background:none;border:0;cursor:pointer;border-radius:8px}
 .ib{width:32px;height:32px;display:inline-flex;align-items:center;justify-content:center;color:var(--fg2)}
 .ib:hover{background:var(--hover);color:var(--fg)}
 
-.app{display:grid;grid-template-columns:280px 1fr 320px;height:100%;transition:grid-template-columns .18s ease}
-body.no-side .app{grid-template-columns:0 1fr 320px}
-body.no-panel .app{grid-template-columns:280px 1fr 0}
-body.no-side.no-panel .app{grid-template-columns:0 1fr 0}
-.side,.panel{min-width:0;overflow:hidden}
-.side>*,.panel>*{min-width:260px}
-body.no-side .side{border-right:0}body.no-panel .panel{border-left:0}
-@media (prefers-reduced-motion:reduce){.app{transition:none}}
+.app{display:grid;grid-template-columns:280px 1fr;height:100%}
+.right{display:flex;flex-direction:column;min-width:0;min-height:0}
+.content{flex:1;min-height:0;display:grid;grid-template-columns:1fr 320px}
+@media (min-width:901px){
+  .app,.content{transition:grid-template-columns .18s ease}
+  .side,.panel{min-width:0;overflow:hidden}
+  .side>*{min-width:260px}.panel>*{min-width:296px}
+  body.no-side .app{grid-template-columns:0 1fr}
+  body.no-panel .content{grid-template-columns:1fr 0}
+  body.no-side .side,body.no-panel .panel{visibility:hidden;padding:0;border:0}
+  .ib.on{background:var(--hover);color:var(--fg)}
+}
+@media (prefers-reduced-motion:reduce){.app,.content{transition:none}}
 
 /* ---------- 左：会话 ---------- */
 .side{background:var(--side);border-right:1px solid var(--line);display:flex;flex-direction:column;min-height:0}
@@ -57,7 +62,7 @@ body.no-side .side{border-right:0}body.no-panel .panel{border-left:0}
 
 /* ---------- 中：聊天 ---------- */
 .main{display:flex;flex-direction:column;min-height:0;min-width:0;background:var(--bg)}
-.topbar{height:52px;display:flex;align-items:center;gap:8px;padding:0 12px;border-bottom:1px solid var(--line)}
+.topbar{height:52px;flex:none;display:flex;align-items:center;gap:8px;padding:0 12px;border-bottom:1px solid var(--line);background:var(--bg)}
 .topbar .title{flex:1;text-align:center;font-size:14px;font-weight:500;color:var(--fg);overflow:hidden;white-space:nowrap;text-overflow:ellipsis}
 .scroll{flex:1;overflow:auto;min-height:0}
 .thread{max-width:760px;margin:0 auto;padding:28px 20px 12px;display:flex;flex-direction:column;gap:22px}
@@ -99,7 +104,7 @@ body.no-side .side{border-right:0}body.no-panel .panel{border-left:0}
 .live{font-size:12px;color:var(--fg3);font-family:var(--mono);white-space:nowrap;overflow:hidden;text-overflow:ellipsis;min-width:0}
 
 /* ---------- 右：状态 ---------- */
-.panel{background:var(--side);border-left:1px solid var(--line);overflow:hidden auto;padding:14px 12px;display:flex;flex-direction:column;gap:10px;min-height:0}
+.panel{background:var(--side);border-left:1px solid var(--line);overflow:hidden auto;min-height:0;padding:14px 12px;display:flex;flex-direction:column;gap:10px;min-height:0}
 .card{background:var(--card);border:1px solid var(--line);border-radius:14px;padding:0 16px}
 .card .h{display:flex;align-items:center;gap:8px;height:52px;cursor:pointer;user-select:none;-webkit-user-select:none;font-size:15px;font-weight:600}
 .card .h .chev{width:0;height:0;border-left:5px solid var(--fg2);border-top:4px solid transparent;border-bottom:4px solid transparent;transition:transform .12s}
@@ -131,7 +136,7 @@ button:focus{outline:none}button:focus-visible{outline:2px solid #8a8a85;outline
 /* ---------- 手机 ---------- */
 .scrim{display:none;position:fixed;inset:0;background:rgba(0,0,0,.25);z-index:9}
 @media (max-width:900px){
-  .app{grid-template-columns:1fr}
+  .app,.content{grid-template-columns:1fr}
   .side,.panel{position:fixed;top:0;bottom:0;width:min(86vw,320px);z-index:10;transform:translateX(-105%);transition:transform .18s ease;box-shadow:0 0 24px rgba(0,0,0,.12)}
   .panel{left:auto;right:0;transform:translateX(105%)}
   body.side-open .side,body.panel-open .panel{transform:none}
@@ -153,12 +158,14 @@ button:focus{outline:none}button:focus-visible{outline:2px solid #8a8a85;outline
     <div class="list" id="convs"></div>
   </aside>
 
+  <div class="right">
+  <div class="topbar">
+    <button class="ib" id="openSide" title="收起 / 展开对话栏"><svg class="icon" viewBox="0 0 24 24"><rect x="3" y="4" width="18" height="16" rx="2.5"/><path d="M9.5 4v16"/></svg></button>
+    <div class="title" id="convTitle">homellm</div>
+    <button class="ib" id="openPanel" title="收起 / 展开状态栏"><svg class="icon" viewBox="0 0 24 24"><rect x="3" y="4" width="18" height="16" rx="2.5"/><path d="M14.5 4v16"/></svg></button>
+  </div>
+  <div class="content">
   <main class="main">
-    <div class="topbar">
-      <button class="ib" id="openSide" title="收起 / 展开对话栏"><svg class="icon" viewBox="0 0 24 24"><rect x="3" y="4" width="18" height="16" rx="2.5"/><path d="M9.5 4v16"/></svg></button>
-      <div class="title" id="convTitle">homellm</div>
-      <button class="ib" id="openPanel" title="收起 / 展开状态栏"><svg class="icon" viewBox="0 0 24 24"><rect x="3" y="4" width="18" height="16" rx="2.5"/><path d="M14.5 4v16"/></svg></button>
-    </div>
     <div class="scroll" id="scroll">
       <div class="hello" id="hello"><h2>今天想聊什么？</h2><p id="helloSub"></p></div>
       <div class="thread" id="msgs"></div>
@@ -197,6 +204,8 @@ button:focus{outline:none}button:focus-visible{outline:2px solid #8a8a85;outline
     <div class="card" data-card="calls"><div class="h"><span class="chev"></span>最近调用<span class="sum" id="callsSum"></span></div>
       <div class="body" id="calls"></div></div>
   </aside>
+  </div><!-- /content -->
+  </div><!-- /right -->
 </div>
 
 <script>
@@ -230,8 +239,10 @@ const openSide=()=>document.body.classList.add('side-open'), closeAll=()=>docume
 const mobile=()=>matchMedia('(max-width:900px)').matches;
 function saveLayout(){try{localStorage.setItem('homellm.layout',JSON.stringify({side:document.body.classList.contains('no-side'),panel:document.body.classList.contains('no-panel')}))}catch(_){}}
 try{const L=JSON.parse(localStorage.getItem('homellm.layout')||'{}');if(L.side)document.body.classList.add('no-side');if(L.panel)document.body.classList.add('no-panel');}catch(_){}
-$('#openSide').onclick=()=>{if(mobile())openSide();else{document.body.classList.toggle('no-side');saveLayout();}};
-$('#openPanel').onclick=()=>{if(mobile())document.body.classList.add('panel-open');else{document.body.classList.toggle('no-panel');saveLayout();}};
+function syncBtns(){$('#openPanel').classList.toggle('on',!document.body.classList.contains('no-panel'));$('#openSide').classList.toggle('on',!document.body.classList.contains('no-side'));}
+$('#openSide').onclick=()=>{if(mobile())openSide();else{document.body.classList.toggle('no-side');saveLayout();syncBtns();}};
+$('#openPanel').onclick=()=>{if(mobile())document.body.classList.add('panel-open');else{document.body.classList.toggle('no-panel');saveLayout();syncBtns();}};
+syncBtns();
 $('#scrim').onclick=closeAll;
 
 /* ---- 状态面板 ---- */
