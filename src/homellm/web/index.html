@@ -136,8 +136,7 @@ button{background:none;border:0;cursor:pointer;border-radius:8px}
 <div class="app">
 
   <aside class="side" id="side">
-    <div class="top"><h1>homellm</h1>
-      <button class="ib" id="newConv" title="新对话"><svg class="icon" viewBox="0 0 24 24"><path d="M12 5v14M5 12h14"/></svg></button></div>
+    <div class="top"><h1>homellm</h1></div>
     <button class="newbtn" id="newConv2"><svg class="icon" viewBox="0 0 24 24"><path d="M12 20h9M16.5 3.5a2.1 2.1 0 0 1 3 3L7 19l-4 1 1-4Z"/></svg>新对话</button>
     <div class="list" id="convs"></div>
   </aside>
@@ -318,7 +317,7 @@ function render(m){
   return `<div class="m-ai">${r}${stepsHtml(m.stats)}<div class="c">${md(m.content)}</div>${meta(m.stats)}</div>`;}
 function meta(st){return st&&st.tps?`<div class="meta">${st.tps} tok/s · ${st.tokens} tokens · 首字 ${st.ttft}s</div>`:'';}
 function scrollEnd(){const g=$('#scroll');g.scrollTop=g.scrollHeight;}
-$('#newConv').onclick=$('#newConv2').onclick=blank;
+$('#newConv2').onclick=blank;
 
 /* ---- 发送 ---- */
 async function send(){const text=$('#text').value.trim();if(!text||busy)return;
