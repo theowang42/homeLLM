@@ -18,13 +18,12 @@ final class AppDelegate: NSObject, NSApplicationDelegate, WKNavigationDelegate, 
         web.uiDelegate = self
         web.allowsBackForwardNavigationGestures = false
         web.setValue(false, forKey: "drawsBackground")
+        web.customUserAgent = (web.value(forKey: "userAgent") as? String ?? "") + " homeLLM/0.1"
 
         window = NSWindow(contentRect: NSRect(x: 0, y: 0, width: 1240, height: 820),
-                          styleMask: [.titled, .closable, .miniaturizable, .resizable, .fullSizeContentView],
+                          styleMask: [.titled, .closable, .miniaturizable, .resizable],
                           backing: .buffered, defer: false)
-        window.title = "homeLLM"
-        window.titlebarAppearsTransparent = true
-        window.titleVisibility = .hidden
+        window.title = "homeLLM"   // 标准标题栏：能拖动，红黄绿按钮不压内容
         window.minSize = NSSize(width: 480, height: 400)
         window.setFrameAutosaveName("homeLLM.main")
         window.contentView = web
