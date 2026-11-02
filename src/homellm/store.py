@@ -11,7 +11,8 @@ HOME = Path(os.environ.get("HOMELLM_HOME", Path.home() / ".homellm"))
 _SCHEMA = """
 CREATE TABLE IF NOT EXISTS conversations (
   id TEXT PRIMARY KEY, title TEXT NOT NULL, model TEXT,
-  created REAL NOT NULL, updated REAL NOT NULL);
+  created REAL NOT NULL, updated REAL NOT NULL,
+  pinned INTEGER NOT NULL DEFAULT 0, archived INTEGER NOT NULL DEFAULT 0);
 CREATE TABLE IF NOT EXISTS messages (
   id INTEGER PRIMARY KEY AUTOINCREMENT, conv_id TEXT NOT NULL,
   role TEXT NOT NULL, content TEXT NOT NULL, reasoning TEXT,
@@ -30,19 +31,29 @@ class Store:
         self.db.execute("PRAGMA foreign_keys=ON")
         self.db.execute("PRAGMA journal_mode=WAL")
         self.db.executescript(_SCHEMA)
+        self._migrate()
+
+    def _migrate(self):
+        """老库补列。"""
+        cols = {r[1] for r in self.db.execute("PRAGMA table_info(conversations)")}
+        for col in ("pinned", "archived"):
+            if col not in cols:
+                self.db.execute(f"ALTER TABLE conversations ADD COLUMN {col} INTEGER NOT NULL DEFAULT 0")
+        self.db.commit()
 
     # ---- 会话 ----
     def list_conversations(self) -> list[dict]:
         rows = self.db.execute(
-            "SELECT id, title, model, created, updated FROM conversations ORDER BY updated DESC"
-        ).fetchall()
+            "SELECT id, title, model, created, updated, pinned, archived FROM conversations "
+            "ORDER BY pinned DESC, updated DESC").fetchall()
         return [dict(r) for r in rows]
 
     def create_conversation(self, model: str | None = None, title: str = "新对话") -> dict:
         now = time.time()
         cid = uuid.uuid4().hex[:12]
         self.db.execute(
-            "INSERT INTO conversations VALUES (?,?,?,?,?)", (cid, title, model, now, now))
+            "INSERT INTO conversations (id, title, model, created, updated) VALUES (?,?,?,?,?)",
+            (cid, title, model, now, now))
         self.db.commit()
         return self.get_conversation(cid)
 
@@ -58,6 +69,22 @@ class Store:
         cur = self.db.execute("DELETE FROM conversations WHERE id=?", (cid,))
         self.db.commit()
         return cur.rowcount > 0
+
+    def update_conversation(self, cid: str, *, title: str | None = None,
+                            pinned: bool | None = None, archived: bool | None = None) -> dict | None:
+        sets, vals = [], []
+        if title is not None:
+            t = title.strip().replace("\n", " ")[:60]
+            if t:
+                sets.append("title=?"); vals.append(t)
+        if pinned is not None:
+            sets.append("pinned=?"); vals.append(int(pinned))
+        if archived is not None:
+            sets.append("archived=?"); vals.append(int(archived))
+        if sets:
+            self.db.execute(f"UPDATE conversations SET {', '.join(sets)} WHERE id=?", (*vals, cid))
+            self.db.commit()
+        return self.get_conversation(cid)
 
     def set_model(self, cid: str, model: str) -> None:
         self.db.execute("UPDATE conversations SET model=? WHERE id=?", (model, cid))

@@ -131,6 +131,20 @@ async def get_conv(cid: str):
     return conv
 
 
+class ConvPatch(BaseModel):
+    title: str | None = None
+    pinned: bool | None = None
+    archived: bool | None = None
+
+
+@app.patch("/api/conversations/{cid}")
+async def patch_conv(cid: str, body: ConvPatch):
+    conv = store.update_conversation(cid, title=body.title, pinned=body.pinned, archived=body.archived)
+    if not conv:
+        raise HTTPException(404, "没有这个对话")
+    return conv
+
+
 @app.delete("/api/conversations/{cid}")
 async def del_conv(cid: str):
     if not store.delete_conversation(cid):

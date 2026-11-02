@@ -15,3 +15,22 @@ def test_conversation_roundtrip(tmp_path):
     assert s.list_conversations()[0]["id"] == c["id"]
     assert s.delete_conversation(c["id"]) and s.get_conversation(c["id"]) is None
     assert s.delete_conversation("nope") is False
+
+
+def test_pin_rename_archive_and_migration(tmp_path):
+    import sqlite3
+    # 老库：没有 pinned / archived 列
+    old = tmp_path / "old.db"
+    con = sqlite3.connect(old)
+    con.execute("CREATE TABLE conversations (id TEXT PRIMARY KEY, title TEXT NOT NULL, model TEXT, created REAL NOT NULL, updated REAL NOT NULL)")
+    con.execute("INSERT INTO conversations VALUES ('a','旧的',NULL,1,1)")
+    con.commit(); con.close()
+    s = Store(old)
+    assert s.list_conversations()[0]["pinned"] == 0
+    b = s.create_conversation()
+    s.update_conversation(b["id"], pinned=True)
+    assert s.list_conversations()[0]["id"] == b["id"]  # 置顶排最前
+    s.update_conversation("a", title="  改名了\n ", archived=True)
+    a = s.get_conversation("a")
+    assert a["title"] == "改名了" and a["archived"] == 1
+    assert s.update_conversation("nope", title="x") is None
