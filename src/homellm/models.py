@@ -95,7 +95,7 @@ def check_disk(need: int, path: Path = MODELS_DIR) -> None:
     path.mkdir(parents=True, exist_ok=True)
     free = shutil.disk_usage(path).free
     if need and free < need * 1.05:
-        raise ModelError(f"磁盘不够：需要 {need / 1e9:.1f} GB，剩 {free / 1e9:.1f} GB")
+        raise ModelError(f"磁盘不够：需要 {need / 1073741824:.1f} GB，剩 {free / 1073741824:.1f} GB")
 
 
 def pull(repo_id: str, name: str | None = None, quiet: bool = False) -> dict:

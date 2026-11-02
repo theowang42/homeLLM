@@ -13,4 +13,4 @@ def memory() -> dict:
 def fmt_gb(n: int | float | None) -> str:
     if not n:
         return "0"
-    return f"{n / 1e9:.1f}G"
+    return f"{n / 1073741824:.1f}G"  # 1024 进制，和活动监视器一致

@@ -177,7 +177,7 @@ button{background:none;border:0;cursor:pointer;border-radius:8px}
 <script>
 const $=s=>document.querySelector(s);
 const api=async(u,o)=>{const r=await fetch(u,o);if(r.status===401){location.href='/login';throw new Error('需要登录');}return r;};
-const gb=n=>n?(n/1e9).toFixed(1)+' GB':'0';
+const gb=n=>n?(n/1073741824).toFixed(1)+' GB':'0'; // 1024 进制，和活动监视器、oMLX 一致
 const esc=s=>String(s).replace(/[&<>"]/g,c=>({'&':'&amp;','<':'&lt;','>':'&gt;','"':'&quot;'}[c]));
 let cur=null, models=[], busy=false;
 
