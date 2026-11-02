@@ -34,15 +34,18 @@ body.mm .panel,body.mm .browser{display:none}body.mm .mpane{display:flex}
 .msec{font-size:12.5px;color:var(--fg3);margin:16px 0 8px}
 .mi{border:1px solid var(--line2);border-radius:12px;padding:12px 14px;margin-bottom:10px}
 .mi .top{display:flex;align-items:flex-start;gap:8px}
-.mi .name{flex:1;min-width:0;font-weight:500;font-size:14.5px;word-break:break-all;line-height:1.4}
+.mi .name{flex:1;min-width:0;font-weight:600;font-size:15px;word-break:normal;overflow-wrap:break-word;line-height:1.4}
 .mi .sub{font-size:13px;color:var(--fg2);margin-top:4px;line-height:1.5}
 .mi .ops{display:flex;gap:6px;align-items:center;margin-top:10px}
 .mi .ops .sp{flex:1}
 .mi .ib{width:28px;height:28px}
-.mr{display:flex;align-items:center;gap:10px;padding:9px 0;border-bottom:1px solid var(--line);font-size:13.5px}
-.mr:last-child{border-bottom:0}
-.mr .n{flex:1;min-width:0;word-break:break-all}
-.mr .d{color:var(--fg3);font-size:12.5px;white-space:nowrap}
+.mr{display:flex;align-items:center;gap:12px;padding:12px 14px;border:1px solid var(--line2);border-radius:12px;margin-bottom:8px;font-size:14px}
+.mr .n{flex:1;min-width:0;word-break:normal;overflow-wrap:break-word;line-height:1.4}
+.mr .n b{font-weight:600;font-size:14.5px}
+.mr .au{display:block;font-size:12px;color:var(--fg3);margin-bottom:1px}
+.mr .d{color:var(--fg2);font-size:12.5px;margin-top:3px}
+.mr .d.have{color:var(--fg3);white-space:nowrap;margin:0}
+.mr .d .warn{color:#b45309}
 .mnote{font-size:12.5px;color:var(--fg3);margin-top:14px;line-height:1.6}
 .menu .item.danger{color:var(--bad)}
 /* 自画的模型选择器 */
@@ -141,8 +144,11 @@ body.web .panel{display:none}body.web .browser{display:flex}
 .att .fn{overflow:hidden;text-overflow:ellipsis;white-space:nowrap}
 .att .rm{color:var(--fg3);cursor:pointer;padding:0 4px}.att .rm:hover{color:var(--bad)}
 .att.up{opacity:.6}
-.m-user .b img{max-width:260px;max-height:260px;border-radius:12px;display:block;margin-top:6px}
-.m-user .b .fchip{display:inline-block;background:#e4e4e0;border-radius:8px;padding:2px 8px;font-size:12.5px;margin-top:6px}
+.m-user>div{display:flex;flex-direction:column;align-items:flex-end;gap:8px;max-width:80%}
+.m-user .b{max-width:100%}
+.m-user .uatts{display:flex;flex-wrap:wrap;gap:8px;justify-content:flex-end}
+.m-user .uatts img{max-width:240px;max-height:240px;border-radius:14px;border:1px solid var(--line);display:block;object-fit:cover;cursor:zoom-in}
+.m-user .fchip{display:inline-flex;align-items:center;gap:6px;border:1px solid var(--line2);border-radius:10px;padding:6px 10px;font-size:13px;background:#fff}
 .acts{display:flex;gap:4px;margin-top:6px;opacity:0;transition:opacity .1s}
 .m-ai:hover .acts,.m-user:hover .acts,.m-ai:last-child .acts{opacity:1}
 .m-user .acts{justify-content:flex-end}
@@ -428,7 +434,7 @@ let recoLoaded=false;
 function mmOn(on){if(on)webOn(false);document.body.classList.toggle('mm',on);$('#openModels').classList.toggle('on',on);if(on){document.body.classList.remove('panel-open');renderMList();if(!recoLoaded)loadReco();}}
 async function loadReco(){recoLoaded=true;$('#mReco').innerHTML='<div class="empty">正在拉推荐…</div>';
   try{const list=await (await api('/api/models/recommend')).json();const have=new Set(models.map(m=>m.id));
-    $('#mReco').innerHTML=`<div class="msec" style="margin-top:4px">推荐 · 按下载量，估算能装进这台机器的</div>`+list.map(x=>`<div class="mr"><div class="n">${esc(x.id)}<div class="d">${kf(x.downloads)} 次下载 · 约 ${x.est_gb} GB${x.note?' · '+esc(x.note):''}</div></div>${have.has(x.local_id)?'<span class="d">已安装</span>':`<button class="mbtn" data-repo="${esc(x.id)}">下载</button>`}</div>`).join('');
+    $('#mReco').innerHTML=`<div class="msec" style="margin-top:4px">推荐 · 按下载量，估算能装进这台机器的</div>`+list.map(hubRow(have)).join('');
     $('#mReco').querySelectorAll('button').forEach(b=>b.onclick=()=>startPull(b.dataset.repo));}
   catch(e){$('#mReco').innerHTML='';}}
 $('#openModels').onclick=()=>mmOn(!document.body.classList.contains('mm'));
@@ -475,11 +481,13 @@ function showModelMenu(id,x,y){
     if(!it.dataset.armed){it.dataset.armed='1';it.classList.add('arm');it.firstElementChild.textContent='确认删除（进废纸篓）';return;}
     it.firstElementChild.textContent='删除中…';const r=await api(`/api/models/${encodeURIComponent(id)}`,{method:'DELETE'});closeMenu();if(!r.ok)alert(await r.text());await refresh();};
 }
+function hubRow(have){return x=>{const [au,...rest]=x.id.split('/');const nm=rest.join('/');
+  return `<div class="mr"><div class="n"><span class="au">${esc(au)}</span><b>${esc(nm)}</b><div class="d">${kf(x.downloads)} 次下载${x.est_gb?' · 约 '+x.est_gb+' GB':''}${x.note?` · <span class="warn">${esc(x.note)}</span>`:''}</div></div>${have.has(x.local_id)?'<span class="d have">已安装</span>':`<button class="mbtn" data-repo="${esc(x.id)}">下载</button>`}</div>`;};}
 // 搜索 + 下载
 async function doSearch(){const q=$('#mSearch').value.trim();if(!q)return;$('#mResults').innerHTML='<div class="empty">搜索中…</div>';
   const r=await api('/api/models/search?q='+encodeURIComponent(q));if(!r.ok){$('#mResults').innerHTML=`<div class="empty err">${esc((await r.text()).slice(0,160))}</div>`;return;}
   const list=await r.json();const have=new Set(models.map(m=>m.id));$('#mReco').innerHTML='';
-  $('#mResults').innerHTML=list.map(x=>`<div class="mr"><div class="n">${esc(x.id)}<div class="d">${kf(x.downloads)} 次下载${x.est_gb?' · 约 '+x.est_gb+' GB':''}${x.note?' · '+esc(x.note):''}</div></div>${have.has(x.local_id)?'<span class="d">已安装</span>':`<button class="mbtn" data-repo="${esc(x.id)}">下载</button>`}</div>`).join('')||'<div class="empty">没搜到，换个词</div>';
+  $('#mResults').innerHTML=list.map(hubRow(have)).join('')||'<div class="empty">没搜到，换个词</div>';
   $('#mResults').querySelectorAll('button').forEach(b=>b.onclick=()=>startPull(b.dataset.repo));}
 $('#mSearchBtn').onclick=doSearch;$('#mSearch').addEventListener('keydown',e=>{if(e.key==='Enter')doSearch();});
 async function startPull(repo){const r=await api('/api/models/pull',{method:'POST',headers:{'content-type':'application/json'},body:JSON.stringify({repo})});
@@ -582,18 +590,18 @@ async function open(id){cur=id;const c=await (await api('/api/conversations/'+id
 const STEP_ICON='<svg class="ic" viewBox="0 0 24 24"><circle cx="11" cy="11" r="7"/><path d="M20 20l-3.5-3.5"/></svg>';
 function stepsHtml(st){return st&&st.steps&&st.steps.length?`<div class="steps">${st.steps.map(d=>`<div class="step done">${STEP_ICON}<span>${esc(d)}</span></div>`).join('')}</div>`:'';}
 const I={copy:'<svg class="icon" viewBox="0 0 24 24"><rect x="9" y="9" width="11" height="11" rx="2"/><path d="M5 15V5a1 1 0 0 1 1-1h10"/></svg>',redo:'<svg class="icon" viewBox="0 0 24 24"><path d="M20 11a8 8 0 1 0 2 5.3M20 4v7h-7"/></svg>',edit:'<svg class="icon" viewBox="0 0 24 24"><path d="M12 20h9M16.5 3.5a2.1 2.1 0 0 1 3 3L7 19l-4 1 1-4Z"/></svg>'};
-function attHtml(atts){return (atts||[]).map(a=>a.type.startsWith('image/')?`<img src="${esc(a.url)}" alt="${esc(a.name)}">`:`<span class="fchip">📄 ${esc(a.name)}</span>`).join('');}
+function attHtml(atts){if(!atts||!atts.length)return '';return `<div class="uatts">${atts.map(a=>a.type.startsWith('image/')?`<img src="${esc(a.url)}" alt="${esc(a.name)}" onclick="bGo(location.origin+this.getAttribute('src'))">`:`<span class="fchip">📄 ${esc(a.name)}</span>`).join('')}</div>`;}
 function render(m){
-  if(m.role==='user')return `<div class="m-user" data-mid="${m.id||''}"><div><div class="b">${esc(m.content)}${attHtml(m.attachments)}</div><div class="acts"><button data-act="edit" title="编辑">${I.edit} 编辑</button><button data-act="copy" title="复制">${I.copy}</button></div></div></div>`;
+  if(m.role==='user')return `<div class="m-user" data-mid="${m.id||''}"><div>${attHtml(m.attachments)}${m.content?`<div class="b">${esc(m.content)}</div>`:''}<div class="acts"><button data-act="edit" title="编辑">${I.edit} 编辑</button><button data-act="copy" title="复制">${I.copy}</button></div></div></div>`;
   const r=m.reasoning?`<details class="think"><summary>▸ 思考过程</summary><div class="body">${esc(m.reasoning)}</div></details>`:'';
   return `<div class="m-ai" data-mid="${m.id||''}">${r}${stepsHtml(m.stats)}<div class="c">${md(m.content)}</div>${meta(m.stats)}<div class="acts"><button data-act="copy">${I.copy} 复制</button><button data-act="redo">${I.redo} 重新生成</button></div></div>`;}
 function meta(st){if(!st)return '';const parts=[];if(st.tps)parts.push(`${st.tps} tok/s · ${st.tokens} tokens · 首字 ${st.ttft}s`);if(st.stopped)parts.push('已停止');return parts.length?`<div class="meta">${parts.join(' · ')}</div>`:'';}
 // 消息操作
 let editFrom=null;
 $('#msgs').addEventListener('click',async e=>{const b=e.target.closest('.acts button');if(!b)return;const wrap=b.closest('[data-mid]');const act=b.dataset.act;
-  if(act==='copy'){const t=wrap.querySelector('.c')?.innerText||wrap.querySelector('.b')?.innerText||'';try{await navigator.clipboard.writeText(t);b.textContent='已复制';setTimeout(()=>b.innerHTML=I.copy+(wrap.classList.contains('m-ai')?' 复制':''),1200);}catch(_){}}
+  if(act==='copy'){const t=wrap.querySelector('.c')?.innerText||wrap.querySelector('.b')?.innerText||'';if(!t)return;try{await navigator.clipboard.writeText(t);b.textContent='已复制';setTimeout(()=>b.innerHTML=I.copy+(wrap.classList.contains('m-ai')?' 复制':''),1200);}catch(_){}}
   else if(act==='redo'){if(busy)return;regenerate();}
-  else if(act==='edit'){if(busy)return;editFrom=+wrap.dataset.mid;$('#text').value=wrap.querySelector('.b').childNodes[0]?.textContent||'';$('#editing').style.display='';$('#text').focus();$('#text').dispatchEvent(new Event('input'));}});
+  else if(act==='edit'){if(busy)return;editFrom=+wrap.dataset.mid;$('#text').value=wrap.querySelector('.b')?.innerText||'';$('#editing').style.display='';$('#text').focus();$('#text').dispatchEvent(new Event('input'));}});
 $('#editCancel').onclick=()=>{editFrom=null;$('#editing').style.display='none';$('#text').value='';};
 function scrollEnd(){const g=$('#scroll');g.scrollTop=g.scrollHeight;}
 $('#newConv2').onclick=blank;
