@@ -191,6 +191,15 @@ button:focus{outline:none}button:focus-visible{outline:2px solid #8a8a85;outline
         <div class="row two"><span>累计请求</span><span class="v" id="reqs">—</span></div>
         <div class="row two"><span>平均速度</span><span class="v" id="avg">—</span></div>
       </div></div>
+    <div class="card open" data-card="ctx"><div class="h"><span class="chev"></span>上下文<span class="sum" id="ctxSum">—</span></div>
+      <div class="body">
+        <div class="big"><b id="ctxPct">—</b><span id="ctxTot"></span></div>
+        <div class="bar"><i id="ctxSysBar" style="width:0;background:#f59e0b"></i><i id="ctxUserBar" style="width:0;background:#3b82f6"></i><i id="ctxAiBar" style="width:0;background:#10b981"></i></div>
+        <div class="row"><span><span class="sq" style="background:#f59e0b"></span>系统提示</span><span class="v" id="ctxSys">—</span><span class="pct" id="ctxSysP"></span></div>
+        <div class="row"><span><span class="sq" style="background:#3b82f6"></span>你的消息</span><span class="v" id="ctxUser">—</span><span class="pct" id="ctxUserP"></span></div>
+        <div class="row"><span><span class="sq" style="background:#10b981"></span>模型回复</span><span class="v" id="ctxAi">—</span><span class="pct" id="ctxAiP"></span></div>
+        <div class="row"><span><span class="sq" style="background:#ebebe8"></span>剩余</span><span class="v" id="ctxFree">—</span><span class="pct" id="ctxFreeP"></span></div>
+      </div></div>
     <div class="card open" data-card="mem"><div class="h"><span class="chev"></span>内存<span class="sum" id="memr">—</span></div>
       <div class="body">
         <div class="big"><b id="memPct">—</b><span id="memTot"></span></div>
@@ -272,15 +281,34 @@ async function refresh(){
   const sel=$('#model'),keep=sel.value;
   sel.innerHTML=models.map(x=>`<option value="${esc(x.id)}">${esc(x.id)}${x.loaded?' ●':''}</option>`).join('');
   if(keep&&models.some(x=>x.id===keep))sel.value=keep;else{const l=models.find(x=>x.loaded);if(l)sel.value=l.id;}
+  if(!keep&&sel.value)scheduleCtx();
   $('#helloSub').textContent=models.some(x=>x.loaded)?'模型已在内存，立刻就能答。':'模型在硬盘上，第一句会先等十几秒加载。';
   $('#callsSum').textContent=s.calls.length?Math.round(s.calls[0].tps)+' tok/s · '+s.calls[0].time.slice(11,16):'无';
   $('#calls').innerHTML=s.calls.slice(0,12).map(c=>`<div class="call"><span>${c.time.slice(11,16)}</span><span class="c" title="${esc(c.model)}">${esc(c.model)}</span><span class="v">${Math.round(c.tps)} tok/s</span></div>`).join('')||'<div class="empty">还没有调用</div>';
 }
 function fmtUp(sec){sec=Math.max(0,sec|0);if(sec<60)return sec+' 秒';if(sec<3600)return Math.floor(sec/60)+' 分钟';if(sec<86400)return Math.floor(sec/3600)+' 小时';return Math.floor(sec/86400)+' 天';}
 setInterval(refresh,5000);refresh();
-try{const C=JSON.parse(localStorage.getItem('homellm.cards')||'null');if(C)document.querySelectorAll('.card').forEach(c=>c.classList.toggle('open',!!C[c.dataset.card]));}catch(_){}
+try{const C=JSON.parse(localStorage.getItem('homellm.cards')||'null');if(C)document.querySelectorAll('.card').forEach(c=>{if(c.dataset.card in C)c.classList.toggle('open',!!C[c.dataset.card]);});}catch(_){}
 document.querySelectorAll('.card .h').forEach(h=>h.onclick=()=>{h.parentElement.classList.toggle('open');
   const C={};document.querySelectorAll('.card').forEach(c=>C[c.dataset.card]=c.classList.contains('open'));try{localStorage.setItem('homellm.cards',JSON.stringify(C))}catch(_){}});
+
+/* ---- 上下文 ---- */
+const kf=n=>n>=1e6?(n/1e6).toFixed(1)+'M':n>=1e4?Math.round(n/1e3)+'k':n>=1e3?(n/1e3).toFixed(1)+'k':String(n);
+let ctxTimer=null;
+async function refreshCtx(){
+  const model=$('#model').value;if(!model){$('#ctxSum').textContent='—';return;}
+  let c;try{c=await (await api('/api/context?model='+encodeURIComponent(model)+(cur?'&cid='+cur:''))).json();}catch(e){return;}
+  if(c.error||!c.max){$('#ctxSum').textContent='算不出';return;}
+  const pc=v=>Math.round(v/c.max*100)+'%', free=c.max-c.total, w=v=>Math.max(v/c.max*100,v?0.4:0)+'%';
+  $('#ctxSum').textContent=kf(c.total)+' / '+kf(c.max);
+  $('#ctxPct').textContent='已使用 '+(c.total/c.max*100<1?(c.total/c.max*100).toFixed(1):Math.round(c.total/c.max*100))+'%';
+  $('#ctxTot').textContent=kf(c.total)+' / '+kf(c.max);
+  $('#ctxSysBar').style.width=w(c.system);$('#ctxUserBar').style.width=w(c.user);$('#ctxAiBar').style.width=w(c.assistant);
+  $('#ctxSys').textContent=kf(c.system);$('#ctxUser').textContent=kf(c.user);$('#ctxAi').textContent=kf(c.assistant);$('#ctxFree').textContent=kf(free);
+  $('#ctxSysP').textContent=pc(c.system);$('#ctxUserP').textContent=pc(c.user);$('#ctxAiP').textContent=pc(c.assistant);$('#ctxFreeP').textContent=pc(free);
+}
+function scheduleCtx(){clearTimeout(ctxTimer);ctxTimer=setTimeout(refreshCtx,300);}
+$('#model').addEventListener('change',scheduleCtx);
 
 /* ---- 会话 ---- */
 let convCache=[], showArchived=false;
@@ -343,10 +371,10 @@ document.addEventListener('keydown',e=>{if(!menuEl)return;const id=document.quer
   const k=e.key.toLowerCase();const map={p:'pin',r:'rename',a:'archive',d:'del'};
   if(e.key==='Escape')closeMenu();else if(map[k]){e.preventDefault();act(map[k],c,menuEl.querySelector(`[data-act="${map[k]}"]`));}});
 window.addEventListener('resize',closeMenu);$('#convs').addEventListener('scroll',closeMenu);
-function blank(){cur=null;$('#msgs').innerHTML='';$('#hello').style.display='';$('#convTitle').textContent='homellm';loadConvs();closeAll();$('#text').focus();}
+function blank(){cur=null;$('#msgs').innerHTML='';$('#hello').style.display='';$('#convTitle').textContent='homellm';loadConvs();closeAll();scheduleCtx();$('#text').focus();}
 async function open(id){cur=id;const c=await (await api('/api/conversations/'+id)).json();
   $('#convTitle').textContent=c.title;if(c.model&&models.some(m=>m.id===c.model))$('#model').value=c.model;
-  $('#hello').style.display='none';$('#msgs').innerHTML=c.messages.map(render).join('');scrollEnd();loadConvs();closeAll();$('#text').focus();}
+  $('#hello').style.display='none';$('#msgs').innerHTML=c.messages.map(render).join('');scrollEnd();loadConvs();closeAll();scheduleCtx();$('#text').focus();}
 const STEP_ICON='<svg class="ic" viewBox="0 0 24 24"><circle cx="11" cy="11" r="7"/><path d="M20 20l-3.5-3.5"/></svg>';
 function stepsHtml(st){return st&&st.steps&&st.steps.length?`<div class="steps">${st.steps.map(d=>`<div class="step done">${STEP_ICON}<span>${esc(d)}</span></div>`).join('')}</div>`:'';}
 function render(m){
@@ -382,7 +410,7 @@ async function send(){const text=$('#text').value.trim();if(!text||busy)return;
         $('#live').textContent=n?Math.round(n/((Date.now()-t0)/1000))+' 块/秒':'等首字…';if(follow)scrollEnd();}}
   }catch(e){cEl.innerHTML+=`<p class="err">出错：${esc(e.message)}</p>`;}
   sc.removeEventListener('scroll',onS);
-  $('#live').textContent='';busy=false;$('#send').disabled=false;loadConvs();refresh();$('#text').focus();}
+  $('#live').textContent='';busy=false;$('#send').disabled=false;loadConvs();refresh();scheduleCtx();$('#text').focus();}
 $('#send').onclick=send;
 $('#text').addEventListener('keydown',e=>{if(e.key==='Enter'&&!e.shiftKey&&!e.isComposing){e.preventDefault();send();}});
 $('#text').addEventListener('input',e=>{e.target.style.height='auto';e.target.style.height=Math.min(220,e.target.scrollHeight)+'px';});

@@ -70,6 +70,40 @@ async def index():
     return FileResponse(WEB / "index.html", headers={"Cache-Control": "no-cache"})
 
 
+_tok_cache: dict[tuple, int] = {}
+
+
+async def _count(model: str, key: tuple, messages: list[dict]) -> tuple[int, int]:
+    """按 (模型, 消息id, 内容长度) 缓存 token 数，聊天记录不变就不重算。"""
+    k = (model, *key)
+    n, mx = _tok_cache.get(k), 0
+    if n is None:
+        n, mx = await omlx.tokenize(model, messages)
+        _tok_cache[k] = n
+        _tok_cache[(model, "max")] = mx
+    return n, _tok_cache.get((model, "max"), 0)
+
+
+@app.get("/api/context")
+async def api_context(model: str, cid: str | None = None):
+    """这个对话现在占多少上下文：系统提示 / 你的消息 / 模型回复，以及模型上限。"""
+    sysmsg = {"role": "system", "content": _system_prompt()}
+    out = {"model": model, "max": 0, "system": 0, "user": 0, "assistant": 0, "messages": 0}
+    try:
+        out["system"], out["max"] = await _count(model, ("sys", len(sysmsg["content"])), [sysmsg])
+        if cid:
+            for m in store.messages(cid):
+                n, mx = await _count(model, ("msg", m["id"], len(m["content"])),
+                                     [{"role": m["role"], "content": m["content"]}])
+                out[m["role"]] = out.get(m["role"], 0) + n
+                out["messages"] += 1
+                out["max"] = out["max"] or mx
+    except Exception as e:  # noqa: BLE001
+        out["error"] = str(e)
+    out["total"] = out["system"] + out["user"] + out["assistant"]
+    return out
+
+
 @app.get("/api/status")
 async def api_status():
     """面板一屏要的全部：服务、内存、模型、最近调用。oMLX 挂了也要能返回。"""

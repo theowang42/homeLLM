@@ -59,6 +59,12 @@ async def models() -> list[dict]:
     return out
 
 
+async def tokenize(model: str, messages: list[dict]) -> tuple[int, int]:
+    """返回 (token 数, 模型上下文上限)。走 oMLX 的 /v1/tokenize，会套聊天模板。"""
+    data = await _post("/v1/tokenize", {"model": model, "messages": messages}, timeout=30)
+    return int(data.get("count", 0)), int(data.get("max_model_len", 0))
+
+
 async def load(model_id: str) -> dict:
     return await _post(f"/v1/models/{model_id}/load")
 

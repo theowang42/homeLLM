@@ -36,3 +36,19 @@ def test_change_password_invalidates_cookie(client):
     assert c.get("/api/conversations").status_code == 401
     with pytest.raises(ValueError):
         auth.set_password("123")
+
+
+def test_context_counts(client, monkeypatch):
+    c, auth = client
+    import homellm.server as server
+
+    async def fake_tokenize(model, messages):
+        return len(messages[0]["content"]), 1000
+    monkeypatch.setattr(server.omlx, "tokenize", fake_tokenize)
+    c.post("/api/login", json={"password": auth.password()})
+    conv = c.post("/api/conversations", json={}).json()
+    server.store.add_message(conv["id"], "user", "12345")
+    server.store.add_message(conv["id"], "assistant", "1234567890")
+    r = c.get("/api/context", params={"model": "m", "cid": conv["id"]}).json()
+    assert r["user"] == 5 and r["assistant"] == 10 and r["max"] == 1000
+    assert r["total"] == r["system"] + 15 and r["system"] > 0
