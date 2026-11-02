@@ -455,7 +455,7 @@ $('#bClose').onclick=()=>webOn(false);
 $('#bBack').onclick=()=>{if(B.i>0){B.i--;bGo(B.hist[B.i],false);}};
 $('#bFwd').onclick=()=>{if(B.i<B.hist.length-1){B.i++;bGo(B.hist[B.i],false);}};
 $('#bExt').onclick=()=>{if(B.hist[B.i])window.open(B.hist[B.i],'_blank','noopener');};
-$('#bUrl').addEventListener('keydown',e=>{if(e.key==='Enter'){const v=e.target.value.trim();if(v)bGo(v);}});
+$('#bUrl').addEventListener('keydown',e=>{if(e.key==='Enter'&&!e.isComposing&&e.keyCode!==229){const v=e.target.value.trim();if(v)bGo(v);}});
 window.addEventListener('message',e=>{if(e.data&&e.data.homellm==='nav'&&e.data.url)bGo(e.data.url);});
 // 聊天里的链接：普通点击进内置浏览器，⌘/Ctrl 点击才开新标签
 $('#msgs').addEventListener('click',e=>{const a=e.target.closest('a[href^="http"]');if(!a||e.metaKey||e.ctrlKey||e.shiftKey)return;e.preventDefault();bGo(a.href);});
@@ -493,7 +493,7 @@ async function doSearch(){const q=$('#mSearch').value.trim();if(!q)return;$('#mR
   const list=await r.json();const have=new Set(models.map(m=>m.id));$('#mReco').innerHTML='';
   $('#mResults').innerHTML=list.map(hubRow(have)).join('')||'<div class="empty">没搜到，换个词</div>';
   $('#mResults').querySelectorAll('button').forEach(b=>b.onclick=()=>startPull(b.dataset.repo));}
-$('#mSearchBtn').onclick=doSearch;$('#mSearch').addEventListener('keydown',e=>{if(e.key==='Enter')doSearch();});
+$('#mSearchBtn').onclick=doSearch;$('#mSearch').addEventListener('keydown',e=>{if(e.key==='Enter'&&!e.isComposing&&e.keyCode!==229)doSearch();});
 async function startPull(repo){const r=await api('/api/models/pull',{method:'POST',headers:{'content-type':'application/json'},body:JSON.stringify({repo})});
   if(!r.ok){$('#pullProg').style.display='';$('#pullProg').innerHTML=`<span class="err">${esc((await r.text()).slice(0,160))}</span>`;return;}pollPull();}
 
@@ -675,7 +675,13 @@ async function streamInto(kind,extra){
   const cid=cur;setTimeout(async()=>{if(cur!==cid)return;await loadConvs();const c=convCache.find(v=>v.id===cid);if(c)$('#convTitle').textContent=c.title;},3500);
 }
 $('#send').onclick=()=>{if(busy)stopGen();else send();};
-$('#text').addEventListener('keydown',e=>{if(e.key==='Enter'&&!e.shiftKey&&!e.isComposing){e.preventDefault();if(!e.repeat)send();}});
+// 中文输入法：WebKit 在选字回车前就触发 compositionend，isComposing 已是 false，所以自己记时间
+let composing=false,composedAt=0;
+$('#text').addEventListener('compositionstart',()=>{composing=true;});
+$('#text').addEventListener('compositionend',()=>{composing=false;composedAt=Date.now();});
+$('#text').addEventListener('keydown',e=>{if(e.key!=='Enter'||e.shiftKey)return;
+  if(e.isComposing||composing||e.keyCode===229||Date.now()-composedAt<120)return; // 这是在选字，不是发送
+  e.preventDefault();if(!e.repeat)send();});
 $('#text').addEventListener('input',e=>{e.target.style.height='auto';e.target.style.height=Math.min(220,e.target.scrollHeight)+'px';});
 if(/homeLLM\//.test(navigator.userAgent))document.body.classList.add('inapp');
 try{$('#web').checked=localStorage.getItem('homellm.web')!=='0';$('#think').checked=localStorage.getItem('homellm.think')==='1';}catch(e){}
