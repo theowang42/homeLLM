@@ -99,27 +99,34 @@ body.no-side .side{border-right:0}body.no-panel .panel{border-left:0}
 .live{font-size:12px;color:var(--fg3);font-family:var(--mono);white-space:nowrap;overflow:hidden;text-overflow:ellipsis;min-width:0}
 
 /* ---------- 右：状态 ---------- */
-.panel{background:var(--side);border-left:1px solid var(--line);overflow:hidden auto;padding:14px 12px;display:flex;flex-direction:column;gap:12px;min-height:0}
-.card{background:var(--card);border:1px solid var(--line);border-radius:12px;padding:14px 16px}
-.card .h{display:flex;align-items:center;justify-content:space-between;font-size:14px;font-weight:600;margin-bottom:10px}
-.card .h .r{font-weight:400;font-size:13px;color:var(--fg2)}
+.panel{background:var(--side);border-left:1px solid var(--line);overflow:hidden auto;padding:14px 12px;display:flex;flex-direction:column;gap:10px;min-height:0}
+.card{background:var(--card);border:1px solid var(--line);border-radius:14px;padding:0 16px}
+.card .h{display:flex;align-items:center;gap:8px;height:52px;cursor:pointer;user-select:none;-webkit-user-select:none;font-size:15px;font-weight:600}
+.card .h .chev{width:0;height:0;border-left:5px solid var(--fg2);border-top:4px solid transparent;border-bottom:4px solid transparent;transition:transform .12s}
+.card.open .h .chev{transform:rotate(90deg)}
+.card .h .sum{margin-left:auto;font-weight:400;font-size:14px;color:var(--fg2);white-space:nowrap;overflow:hidden;text-overflow:ellipsis}
+.card .body{display:none;padding:0 0 14px}.card.open .body{display:block}
 .dot{display:inline-block;width:8px;height:8px;border-radius:50%;background:var(--fg3);margin-right:6px;vertical-align:1px}
 .dot.ok{background:var(--ok)}.dot.bad{background:var(--bad)}
-.kv{display:flex;justify-content:space-between;font-size:13.5px;padding:3px 0;color:var(--fg2)}
-.kv b{font-weight:500;color:var(--fg);font-family:var(--mono)}
-.bar{height:6px;border-radius:3px;background:#ebebe8;overflow:hidden;margin:8px 0 6px;display:flex}
-.bar i{display:block;height:100%;background:#3b82f6}
-.bar i.m{background:#a78bfa}
-.mdl{padding:9px 0;border-top:1px solid var(--line);display:flex;align-items:center;gap:8px}
-.mdl:first-of-type{border-top:0}
+.sq{display:inline-block;width:11px;height:11px;border-radius:3px;margin-right:10px;vertical-align:-1px}
+.big{display:flex;align-items:baseline;justify-content:space-between;margin:2px 0 6px}
+.big b{font-size:19px;font-weight:500}.big span{color:var(--fg2);font-size:14px}
+.bar{height:6px;border-radius:3px;background:#ebebe8;overflow:hidden;margin:0 0 10px;display:flex}
+.bar i{display:block;height:100%}
+.row{display:grid;grid-template-columns:1fr auto 52px;gap:8px;align-items:center;font-size:14px;padding:5px 0;color:var(--fg2)}
+.row .v{color:var(--fg)}.row .pct{text-align:right;color:var(--fg);font-weight:500}
+.row.two{grid-template-columns:1fr auto}
+.mdl{padding:10px 0;border-top:1px solid var(--line);display:flex;align-items:center;gap:8px}
+.mdl:first-child{border-top:0;padding-top:2px}
 .mdl .n{flex:1;min-width:0}
-.mdl .n .id{font-size:13.5px;font-weight:500;overflow:hidden;text-overflow:ellipsis;white-space:nowrap}
-.mdl .n .s{font-size:12.5px;color:var(--fg2);margin-top:2px}
-.mbtn{font-size:12.5px;padding:5px 10px;border:1px solid var(--line2);border-radius:8px;background:#fff;color:var(--fg)}
+.mdl .n .id{font-size:14px;font-weight:500;overflow:hidden;text-overflow:ellipsis;white-space:nowrap}
+.mdl .n .s{font-size:13px;color:var(--fg2);margin-top:2px}
+.mbtn{font-size:13px;padding:5px 11px;border:1px solid var(--line2);border-radius:8px;background:#fff;color:var(--fg)}
 .mbtn:hover{background:var(--hover)}.mbtn:disabled{opacity:.5;cursor:default}
-.call{display:grid;grid-template-columns:44px 1fr auto;gap:8px;font-size:12.5px;padding:4px 0;color:var(--fg2);font-family:var(--mono)}
+.call{display:grid;grid-template-columns:44px 1fr auto;gap:10px;font-size:13.5px;padding:5px 0;color:var(--fg2)}
 .call .c{color:var(--fg);overflow:hidden;text-overflow:ellipsis;white-space:nowrap}
 .call .v{color:var(--fg)}
+button:focus{outline:none}button:focus-visible{outline:2px solid #8a8a85;outline-offset:1px}
 
 /* ---------- 手机 ---------- */
 .scrim{display:none;position:fixed;inset:0;background:rgba(0,0,0,.25);z-index:9}
@@ -171,19 +178,24 @@ body.no-side .side{border-right:0}body.no-panel .panel{border-left:0}
   </main>
 
   <aside class="panel" id="panel">
-    <div class="card"><div class="h"><span>服务</span><span class="r" id="svc">…</span></div>
-      <div class="kv"><span>版本</span><b id="ver">—</b></div>
-      <div class="kv"><span>累计请求</span><b id="reqs">—</b></div>
-      <div class="kv"><span>平均速度</span><b id="avg">—</b></div>
-    </div>
-    <div class="card"><div class="h"><span>内存</span><span class="r" id="memr">—</span></div>
-      <div class="bar"><i id="memModelBar" class="m" style="width:0"></i><i id="memBar" style="width:0"></i></div>
-      <div class="kv"><span><span class="dot" style="background:#a78bfa"></span>模型</span><b id="memModel">—</b></div>
-      <div class="kv"><span><span class="dot" style="background:#3b82f6"></span>其他程序和系统</span><b id="memOther">—</b></div>
-      <div class="kv"><span><span class="dot" style="background:#ebebe8"></span>可用</span><b id="memFree">—</b></div>
-    </div>
-    <div class="card"><div class="h"><span>模型</span><span class="r" id="mdlCount"></span></div><div id="models"></div></div>
-    <div class="card"><div class="h"><span>最近调用</span></div><div id="calls"></div></div>
+    <div class="card" data-card="svc"><div class="h"><span class="chev"></span>服务<span class="sum" id="svc">…</span></div>
+      <div class="body">
+        <div class="row two"><span>版本</span><span class="v" id="ver">—</span></div>
+        <div class="row two"><span>累计请求</span><span class="v" id="reqs">—</span></div>
+        <div class="row two"><span>平均速度</span><span class="v" id="avg">—</span></div>
+      </div></div>
+    <div class="card open" data-card="mem"><div class="h"><span class="chev"></span>内存<span class="sum" id="memr">—</span></div>
+      <div class="body">
+        <div class="big"><b id="memPct">—</b><span id="memTot"></span></div>
+        <div class="bar"><i id="memModelBar" style="width:0;background:#a78bfa"></i><i id="memBar" style="width:0;background:#3b82f6"></i></div>
+        <div class="row"><span><span class="sq" style="background:#a78bfa"></span>模型</span><span class="v" id="memModel">—</span><span class="pct" id="memModelP"></span></div>
+        <div class="row"><span><span class="sq" style="background:#3b82f6"></span>其他程序和系统</span><span class="v" id="memOther">—</span><span class="pct" id="memOtherP"></span></div>
+        <div class="row"><span><span class="sq" style="background:#ebebe8"></span>可用</span><span class="v" id="memFree">—</span><span class="pct" id="memFreeP"></span></div>
+      </div></div>
+    <div class="card" data-card="mdl"><div class="h"><span class="chev"></span>模型<span class="sum" id="mdlCount"></span></div>
+      <div class="body" id="models"></div></div>
+    <div class="card" data-card="calls"><div class="h"><span class="chev"></span>最近调用<span class="sum" id="callsSum"></span></div>
+      <div class="body" id="calls"></div></div>
   </aside>
 </div>
 
@@ -226,11 +238,12 @@ $('#scrim').onclick=closeAll;
 async function refresh(){
   let s;try{s=await (await api('/api/status')).json();}catch(e){$('#svc').innerHTML='<span class="dot bad"></span>后端离线';return;}
   const m=s.memory;
-  const mm=(s.omlx&&s.omlx.model_memory)||0, other=Math.max(0,m.used-mm);
+  const mm=(s.omlx&&s.omlx.model_memory)||0, other=Math.max(0,m.used-mm), free=m.total-m.used, pc=v=>Math.round(v/m.total*100)+'%';
   $('#memr').textContent=gb(m.used)+' / '+gb(m.total);
-  $('#memModelBar').style.width=(mm/m.total*100)+'%';
-  $('#memBar').style.width=(other/m.total*100)+'%';
-  $('#memModel').textContent=gb(mm);$('#memOther').textContent=gb(other);$('#memFree').textContent=gb(m.total-m.used);
+  $('#memPct').textContent='已使用 '+pc(m.used);$('#memTot').textContent=gb(m.used)+' / '+gb(m.total);
+  $('#memModelBar').style.width=(mm/m.total*100)+'%';$('#memBar').style.width=(other/m.total*100)+'%';
+  $('#memModel').textContent=gb(mm);$('#memOther').textContent=gb(other);$('#memFree').textContent=gb(free);
+  $('#memModelP').textContent=pc(mm);$('#memOtherP').textContent=pc(other);$('#memFreeP').textContent=pc(free);
   if(s.error){$('#svc').innerHTML='<span class="dot bad"></span>oMLX 离线';$('#ver').textContent='—';}
   else{const o=s.omlx;
     $('#svc').innerHTML='<span class="dot ok"></span>运行 '+fmtUp(o.uptime)+(o.active_requests?' · 生成中':'');
@@ -249,10 +262,14 @@ async function refresh(){
   sel.innerHTML=models.map(x=>`<option value="${esc(x.id)}">${esc(x.id)}${x.loaded?' ●':''}</option>`).join('');
   if(keep&&models.some(x=>x.id===keep))sel.value=keep;else{const l=models.find(x=>x.loaded);if(l)sel.value=l.id;}
   $('#helloSub').textContent=models.some(x=>x.loaded)?'模型已在内存，立刻就能答。':'模型在硬盘上，第一句会先等十几秒加载。';
+  $('#callsSum').textContent=s.calls.length?Math.round(s.calls[0].tps)+' tok/s · '+s.calls[0].time.slice(11,16):'无';
   $('#calls').innerHTML=s.calls.slice(0,12).map(c=>`<div class="call"><span>${c.time.slice(11,16)}</span><span class="c" title="${esc(c.model)}">${esc(c.model)}</span><span class="v">${Math.round(c.tps)} tok/s</span></div>`).join('')||'<div class="empty">还没有调用</div>';
 }
 function fmtUp(sec){sec=Math.max(0,sec|0);if(sec<60)return sec+' 秒';if(sec<3600)return Math.floor(sec/60)+' 分钟';if(sec<86400)return Math.floor(sec/3600)+' 小时';return Math.floor(sec/86400)+' 天';}
 setInterval(refresh,5000);refresh();
+try{const C=JSON.parse(localStorage.getItem('homellm.cards')||'null');if(C)document.querySelectorAll('.card').forEach(c=>c.classList.toggle('open',!!C[c.dataset.card]));}catch(_){}
+document.querySelectorAll('.card .h').forEach(h=>h.onclick=()=>{h.parentElement.classList.toggle('open');
+  const C={};document.querySelectorAll('.card').forEach(c=>C[c.dataset.card]=c.classList.contains('open'));try{localStorage.setItem('homellm.cards',JSON.stringify(C))}catch(_){}});
 
 /* ---- 会话 ---- */
 let convCache=[], showArchived=false;
