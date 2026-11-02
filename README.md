@@ -17,9 +17,14 @@ curl -fsSL https://raw.githubusercontent.com/theowang42/homellm/main/install.sh 
 ## 开发者
 
 ```bash
-uv run homellm serve          # 网页，http://<这台机器>:8090
-uv run homellm password       # 看网页密码（首次自动生成）；带参数则改密码
-uv run homellm status         # 终端看服务、内存、哪个模型在内存里
+homellm status                # 服务、内存、哪个模型在内存里
+homellm models                # 列出模型：在内存 / 在硬盘 / 大小
+homellm pull mlx-community/Qwen3.6-35B-A3B-4bit   # 下载（断点续传，先查磁盘够不够）
+homellm use qwen3.6-35b-a3b   # 加载进内存，默认把别的卸掉
+homellm unload <名字>          # 从内存卸掉
+homellm rm <名字>              # 删模型：软链只删链接，真目录进废纸篓
+homellm password              # 看网页密码；带参数则改密码
+homellm serve                 # 手动起网页（装好后已常驻，不用敲）
 uv run pytest                 # 测试
 ```
 
@@ -38,6 +43,7 @@ src/homellm/
   cli.py      命令行入口
   server.py   FastAPI：/api/status、/api/conversations、聊天流式代理
   omlx.py     oMLX 客户端
+  models.py   模型：列出 / 下载 / 加载 / 删除 / 让 oMLX 重扫
   tools.py    搜网页、读网页
   auth.py     网页密码
   calls.py    最近调用记录（解析 oMLX 日志）

@@ -1,0 +1,222 @@
+"""模型管理：列出、下载、加载、删除。
+
+模型放在 ~/.omlx/models/<名字>/，一个目录一个模型，oMLX 按目录名当模型 id。
+下载走 huggingface_hub（断点续传、进度条都是现成的）。
+"""
+import asyncio
+import json
+import os
+import re
+import shutil
+import subprocess
+import time
+from pathlib import Path
+
+import httpx
+
+from . import omlx
+
+MODELS_DIR = omlx.OMLX_HOME / "models"
+TRASH = Path.home() / ".Trash"
+WEIGHT_PATTERNS = ["*.json", "*.safetensors", "*.txt", "*.model", "*.tiktoken", "*.jinja", "*.py"]
+_SUFFIX = re.compile(r"-(mlx|4bit|8bit|6bit|3bit|bf16|fp16)\b", re.I)
+
+
+class ModelError(Exception):
+    """给用户看的错误，消息直接打印。"""
+
+
+# ---------- 名字 ----------
+def name_for(repo_id: str) -> str:
+    """mlx-community/Qwen3.6-35B-A3B-4bit → qwen3.6-35b-a3b。用户可以自己指定别的。"""
+    base = repo_id.rstrip("/").split("/")[-1]
+    base = _SUFFIX.sub("", base).lower().strip("-")
+    return base or "model"
+
+
+def valid_name(name: str) -> bool:
+    return bool(re.fullmatch(r"[a-z0-9][a-z0-9._-]{0,80}", name)) and ".." not in name
+
+
+# ---------- 目录 ----------
+def model_dir(name: str) -> Path:
+    if not valid_name(name):
+        raise ModelError(f"名字不合法：{name}（只能小写字母、数字、. _ -）")
+    return MODELS_DIR / name
+
+
+def is_complete(path: Path) -> bool:
+    """config.json 在，且至少一个权重文件，且没有下载到一半的 .incomplete。"""
+    if not (path / "config.json").is_file():
+        return False
+    if not any(path.glob("*.safetensors")):
+        return False
+    return not any(path.rglob("*.incomplete"))
+
+
+def dir_size(path: Path) -> int:
+    return sum(f.stat().st_size for f in path.rglob("*") if f.is_file())
+
+
+def local_models() -> list[dict]:
+    """硬盘上的模型（不问 oMLX），给 oMLX 没起来时用。"""
+    out = []
+    if not MODELS_DIR.is_dir():
+        return out
+    for p in sorted(MODELS_DIR.iterdir()):
+        if p.name.startswith("."):
+            continue
+        if not p.is_dir():
+            continue
+        out.append({"id": p.name, "path": str(p.resolve()), "link": p.is_symlink(),
+                    "complete": is_complete(p), "size": dir_size(p)})
+    return out
+
+
+# ---------- 下载 ----------
+def repo_size(repo_id: str) -> tuple[int, list[str]]:
+    """问 HuggingFace 这个仓库多大、有哪些文件。找不到仓库会抛 ModelError。"""
+    from huggingface_hub import HfApi
+    from huggingface_hub.utils import HfHubHTTPError, RepositoryNotFoundError
+
+    try:
+        info = HfApi().model_info(repo_id, files_metadata=True)
+    except RepositoryNotFoundError:
+        raise ModelError(f"HuggingFace 上没有 {repo_id}（私有仓库要先 hf auth login）")
+    except HfHubHTTPError as e:
+        raise ModelError(f"查询 {repo_id} 失败：{e}")
+    files = [s.rfilename for s in info.siblings or []]
+    total = sum((s.size or 0) for s in info.siblings or []
+                if any(Path(s.rfilename).match(p) for p in WEIGHT_PATTERNS))
+    return total, files
+
+
+def check_disk(need: int, path: Path = MODELS_DIR) -> None:
+    path.mkdir(parents=True, exist_ok=True)
+    free = shutil.disk_usage(path).free
+    if need and free < need * 1.05:
+        raise ModelError(f"磁盘不够：需要 {need / 1e9:.1f} GB，剩 {free / 1e9:.1f} GB")
+
+
+def pull(repo_id: str, name: str | None = None, quiet: bool = False) -> dict:
+    """下载一个 MLX 模型。已存在且完整就不重下；下了一半会接着下。"""
+    if not repo_id or "/" not in repo_id:
+        raise ModelError("要给 HuggingFace 仓库名，形如 mlx-community/Qwen3.6-35B-A3B-4bit")
+    name = name or name_for(repo_id)
+    dest = model_dir(name)
+    if dest.exists() and is_complete(dest):
+        return {"id": name, "path": str(dest), "size": dir_size(dest), "skipped": True}
+    if dest.is_symlink():
+        raise ModelError(f"{name} 是一个软链接（指向 {dest.resolve()}），换个名字：--name xxx")
+    need, files = repo_size(repo_id)
+    if not any(f.endswith(".safetensors") for f in files):
+        raise ModelError(f"{repo_id} 里没有 safetensors 权重，可能不是 MLX 模型（找 mlx-community/ 下的版本）")
+    already = dir_size(dest) if dest.exists() else 0
+    check_disk(max(0, need - already))
+
+    from huggingface_hub import snapshot_download
+    snapshot_download(repo_id, local_dir=dest, allow_patterns=WEIGHT_PATTERNS,
+                      max_workers=4, tqdm_class=None if not quiet else _silent_tqdm())
+    if not is_complete(dest):
+        raise ModelError(f"下载完了但目录不完整：{dest}，再跑一次试试")
+    (dest / ".homellm.json").write_text(json.dumps(
+        {"repo": repo_id, "pulled": time.strftime("%Y-%m-%d %H:%M")}, ensure_ascii=False))
+    return {"id": name, "path": str(dest), "size": dir_size(dest), "skipped": False}
+
+
+def _silent_tqdm():
+    from tqdm import tqdm
+
+    class Silent(tqdm):
+        def __init__(self, *a, **k):
+            k["disable"] = True
+            super().__init__(*a, **k)
+    return Silent
+
+
+# ---------- 让 oMLX 重新扫描 ----------
+async def rescan() -> str:
+    """oMLX 只在启动时扫目录。先试管理接口 reload；不行就重启服务（已加载的模型会被卸掉）。"""
+    try:
+        async with httpx.AsyncClient(timeout=30) as c:
+            r = await c.post(omlx.OMLX_URL + "/admin/api/login", json={"api_key": omlx.api_key()})
+            if r.status_code == 200:
+                r2 = await c.post(omlx.OMLX_URL + "/admin/api/reload", cookies=r.cookies)
+                if r2.status_code == 200:
+                    return "reload"
+    except httpx.HTTPError:
+        pass
+    try:
+        before = (await omlx.status()).get("uptime_seconds", 0)
+    except Exception:  # noqa: BLE001
+        before = None
+    uid = os.getuid()
+    r = subprocess.run(["launchctl", "kickstart", "-k", f"gui/{uid}/sh.brew.omlx"],
+                       check=False, capture_output=True, text=True)
+    if r.returncode != 0:
+        r = subprocess.run(["brew", "services", "restart", "jundot/omlx/omlx"],
+                           check=False, capture_output=True, text=True)
+        if r.returncode != 0:
+            raise ModelError(f"重启 oMLX 失败：{(r.stderr or r.stdout).strip()[:200]}")
+    for _ in range(90):
+        await asyncio.sleep(1)
+        try:
+            up = (await omlx.status()).get("uptime_seconds", 0)
+        except Exception:  # noqa: BLE001
+            continue
+        if before is None or up < before:
+            return "restart"
+    raise ModelError("oMLX 重启后没起来，看 ~/.omlx/logs/server.log")
+
+
+# ---------- 加载 / 卸载 ----------
+async def use(name: str, keep_others: bool = False) -> dict:
+    """把一个模型加载进内存；默认把别的卸掉（家用一次只跑一个）。"""
+    ms = await omlx.models()
+    ids = {m["id"]: m for m in ms}
+    if name not in ids:
+        local = [m["id"] for m in local_models()]
+        if name in local:
+            raise ModelError(f"{name} 在硬盘上但 oMLX 还没扫到，先跑：homellm rescan")
+        raise ModelError(f"没有 {name}。有的：{', '.join(ids) or '（无）'}")
+    unloaded = []
+    if not keep_others:
+        for m in ms:
+            if m["loaded"] and m["id"] != name:
+                await omlx.unload(m["id"])
+                unloaded.append(m["id"])
+    if not ids[name]["loaded"]:
+        t0 = time.time()
+        await omlx.load(name)
+        secs = round(time.time() - t0, 1)
+    else:
+        secs = 0.0
+    return {"id": name, "seconds": secs, "unloaded": unloaded}
+
+
+async def unload(name: str) -> None:
+    ms = {m["id"]: m for m in await omlx.models()}
+    if name not in ms:
+        raise ModelError(f"没有 {name}")
+    if ms[name]["loaded"]:
+        await omlx.unload(name)
+
+
+# ---------- 删除 ----------
+async def rm(name: str) -> dict:
+    """软链只删链接（原文件不动）；真目录移到废纸篓，可找回。加载着就先卸。"""
+    p = model_dir(name)
+    if not p.exists() and not p.is_symlink():
+        raise ModelError(f"硬盘上没有 {name}")
+    try:
+        await unload(name)
+    except (ModelError, Exception):  # oMLX 没起来也照删
+        pass
+    if p.is_symlink():
+        target = p.resolve()
+        p.unlink()
+        return {"id": name, "how": "unlinked", "target": str(target)}
+    TRASH.mkdir(exist_ok=True)
+    dest = TRASH / f"{name}-{time.strftime('%Y%m%d-%H%M%S')}"
+    shutil.move(str(p), dest)
+    return {"id": name, "how": "trashed", "target": str(dest)}
