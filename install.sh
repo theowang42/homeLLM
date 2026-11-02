@@ -1,5 +1,5 @@
 #!/bin/bash
-# homellm 一键安装：把一台 Apple Silicon Mac 变成家庭大模型服务器。
+# homeLLM 一键安装：把一台 Apple Silicon Mac 变成家庭大模型服务器。
 # 用法：curl -fsSL https://raw.githubusercontent.com/theowang42/homellm/main/install.sh | bash
 # 可重复运行；每一步已经做过就跳过。
 set -euo pipefail

@@ -1,4 +1,4 @@
-# homellm
+# homeLLM
 
 一条命令把 Mac（Apple Silicon）变成家庭大模型服务器。手机、平板、家里任何程序都能用。
 

@@ -18,12 +18,12 @@ app = FastAPI(title="homellm")
 store = Store()
 
 
-LOGIN_HTML = """<!doctype html><html lang="zh-CN"><head><meta charset="utf-8"><meta name="viewport" content="width=device-width,initial-scale=1"><title>homellm · 登录</title>
+LOGIN_HTML = """<!doctype html><html lang="zh-CN"><head><meta charset="utf-8"><meta name="viewport" content="width=device-width,initial-scale=1"><title>homeLLM · 登录</title>
 <style>body{margin:0;min-height:100vh;display:flex;align-items:center;justify-content:center;background:#f6f6f4;font:15px/1.6 -apple-system,BlinkMacSystemFont,"PingFang SC",sans-serif;color:#1f1f1f}
 .card{background:#fff;border:1px solid #e7e7e4;border-radius:14px;padding:28px 28px 24px;width:min(92vw,360px)}h1{font-size:18px;margin:0 0 4px}p{margin:0 0 18px;color:#8a8a85;font-size:13px}
 input{width:100%;box-sizing:border-box;font:inherit;padding:10px 12px;border:1px solid #d9d9d5;border-radius:10px;outline:0}input:focus{border-color:#8a8a85}
 button{margin-top:12px;width:100%;font:inherit;padding:10px;border:0;border-radius:10px;background:#2b2b2b;color:#fff;cursor:pointer}.err{color:#c73a3a;font-size:13px;margin-top:10px;min-height:1.2em}</style></head>
-<body><form class="card" id="f"><h1>homellm</h1><p>这台机器的家庭模型服务器。输入密码进入。</p>
+<body><form class="card" id="f"><h1>homeLLM</h1><p>这台机器的家庭模型服务器。输入密码进入。</p>
 <input type="password" id="pw" placeholder="密码" autocomplete="current-password" autofocus><button>进入</button><div class="err" id="err"></div></form>
 <script>document.getElementById('f').onsubmit=async e=>{e.preventDefault();const r=await fetch('/api/login',{method:'POST',headers:{'content-type':'application/json'},body:JSON.stringify({password:document.getElementById('pw').value})});
 if(r.ok)location.href='/';else document.getElementById('err').textContent='密码不对';};</script></body></html>"""

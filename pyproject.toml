@@ -1,7 +1,7 @@
 [project]
 name = "homellm"
 version = "0.1.0"
-description = "一条命令把 Mac 变成家庭大模型服务器：oMLX 之上的安装脚本、CLI 和网页"
+description = "homeLLM：一条命令把 Mac 变成家庭大模型服务器（oMLX 之上的安装脚本、CLI 和网页）"
 readme = "README.md"
 authors = [
     { name = "theow", email = "285776626+theowang42@users.noreply.github.com" }

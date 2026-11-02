@@ -3,7 +3,7 @@
 <head>
 <meta charset="utf-8">
 <meta name="viewport" content="width=device-width, initial-scale=1, viewport-fit=cover">
-<title>homellm</title>
+<title>homeLLM</title>
 <style>
 :root{
   --bg:#fff;--side:#f6f6f4;--card:#fff;--line:#e7e7e4;--line2:#d9d9d5;
@@ -165,7 +165,7 @@ button:focus{outline:none}button:focus-visible{outline:2px solid #8a8a85;outline
 <div class="app">
 
   <aside class="side" id="side">
-    <div class="top"><h1>homellm</h1></div>
+    <div class="top"><h1>homeLLM</h1></div>
     <button class="newbtn" id="newConv2"><svg class="icon" viewBox="0 0 24 24"><path d="M12 20h9M16.5 3.5a2.1 2.1 0 0 1 3 3L7 19l-4 1 1-4Z"/></svg>新对话</button>
     <div class="list" id="convs"></div>
   </aside>
@@ -173,7 +173,7 @@ button:focus{outline:none}button:focus-visible{outline:2px solid #8a8a85;outline
   <div class="right">
   <div class="topbar">
     <button class="ib" id="openSide" title="收起 / 展开对话栏"><svg class="icon" viewBox="0 0 24 24"><rect x="3" y="4" width="18" height="16" rx="2.5"/><path d="M9.5 4v16"/></svg></button>
-    <div class="title" id="convTitle">homellm</div>
+    <div class="title" id="convTitle">homeLLM</div>
     <button class="ib" id="openWeb" title="内置浏览器"><svg class="icon" viewBox="0 0 24 24"><circle cx="12" cy="12" r="9"/><path d="M3 12h18M12 3a14 14 0 0 1 0 18M12 3a14 14 0 0 0 0 18"/></svg></button>
     <button class="ib" id="openPanel" title="收起 / 展开状态栏"><svg class="icon" viewBox="0 0 24 24"><rect x="3" y="4" width="18" height="16" rx="2.5"/><path d="M7.5 9h2M11.5 9h5M7.5 12h2M11.5 12h5M7.5 15h2M11.5 15h5"/></svg></button>
   </div>
@@ -421,7 +421,7 @@ document.addEventListener('keydown',e=>{if(!menuEl)return;const id=document.quer
   const k=e.key.toLowerCase();const map={p:'pin',r:'rename',a:'archive',d:'del'};
   if(e.key==='Escape')closeMenu();else if(map[k]){e.preventDefault();act(map[k],c,menuEl.querySelector(`[data-act="${map[k]}"]`));}});
 window.addEventListener('resize',closeMenu);$('#convs').addEventListener('scroll',closeMenu);
-function blank(){cur=null;$('#msgs').innerHTML='';$('#hello').style.display='';$('#convTitle').textContent='homellm';loadConvs();closeAll();scheduleCtx();$('#text').focus();}
+function blank(){cur=null;$('#msgs').innerHTML='';$('#hello').style.display='';$('#convTitle').textContent='homeLLM';loadConvs();closeAll();scheduleCtx();$('#text').focus();}
 async function open(id){cur=id;const c=await (await api('/api/conversations/'+id)).json();
   $('#convTitle').textContent=c.title;if(c.model&&models.some(m=>m.id===c.model))$('#model').value=c.model;
   $('#hello').style.display='none';$('#msgs').innerHTML=c.messages.map(render).join('');scrollEnd();loadConvs();closeAll();scheduleCtx();$('#text').focus();}
