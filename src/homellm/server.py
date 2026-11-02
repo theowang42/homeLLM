@@ -338,15 +338,15 @@ async def _stream_reply(cid: str, model: str, thinking: bool, web: bool):
         if saved:
             return
         saved = True
-        if not content and not stopped:
-            return
+        if not content:
+            return  # 一个字都没出来就停了，不留空消息
         total = time.time() - t0
         n = (usage or {}).get("completion_tokens")
         stats = {"model": model, "tokens": n, "prompt_tokens": (usage or {}).get("prompt_tokens"),
                  "ttft": round(first, 2) if first is not None else None, "seconds": round(total, 2),
                  "tps": round(n / (total - (first or 0)), 1) if n and total > (first or 0) else None,
                  "steps": steps, "stopped": stopped}
-        store.add_message(cid, "assistant", "".join(content) or "（已停止）", "".join(reasoning) or None, stats)
+        store.add_message(cid, "assistant", "".join(content), "".join(reasoning) or None, stats)
         return stats
 
     try:

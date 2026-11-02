@@ -628,10 +628,11 @@ let aborter=null;
 const ICON_SEND='<svg class="icon" viewBox="0 0 24 24"><path d="M12 19V5M5 12l7-7 7 7"/></svg>',ICON_STOP='<svg class="icon" viewBox="0 0 24 24"><rect x="6" y="6" width="12" height="12" rx="2" fill="currentColor"/></svg>';
 function setBusy(on){busy=on;$('#send').classList.toggle('stop',on);$('#send').innerHTML=on?ICON_STOP:ICON_SEND;$('#send').title=on?'停止':'发送';$('#send').disabled=false;}
 function regenerate(){if(busy||!cur)return;const ais=[...$('#msgs').querySelectorAll('.m-ai')];const last=ais[ais.length-1];if(last)last.remove();streamInto('regenerate',{});}
+function stopGen(){ // 停止：先礼后兵，告诉后端停，3 秒还没收尾就直接断开
+  if(!busy)return;if(cur)api(`/api/conversations/${cur}/stop`,{method:'POST'}).catch(()=>{});
+  $('#live').textContent='正在停止…';setTimeout(()=>{if(busy&&aborter)aborter.abort();},3000);}
 async function send(){
-  if(busy){ // 停止：先礼后兵，告诉后端停，3 秒还没收尾就直接断开
-    if(cur)api(`/api/conversations/${cur}/stop`,{method:'POST'}).catch(()=>{});
-    $('#live').textContent='正在停止…';setTimeout(()=>{if(busy&&aborter)aborter.abort();},3000);return;}
+  if(busy)return; // 生成中回车不发送也不停止，只有点方块按钮才停
   const text=$('#text').value.trim();if(!text&&!pending.length)return;
   if(pending.some(a=>!a.file)){$('#live').textContent='附件还在上传…';return;}
   if(!cur){const c=await (await api('/api/conversations',{method:'POST',headers:{'content-type':'application/json'},body:JSON.stringify({model:$('#model').value})})).json();cur=c.id;$('#msgs').innerHTML='';$('#convTitle').textContent=(text||pending[0].name).slice(0,30);}
@@ -673,8 +674,8 @@ async function streamInto(kind,extra){
   // 模型起标题要一两秒，稍后再拉一次列表和顶栏标题
   const cid=cur;setTimeout(async()=>{if(cur!==cid)return;await loadConvs();const c=convCache.find(v=>v.id===cid);if(c)$('#convTitle').textContent=c.title;},3500);
 }
-$('#send').onclick=send;
-$('#text').addEventListener('keydown',e=>{if(e.key==='Enter'&&!e.shiftKey&&!e.isComposing){e.preventDefault();send();}});
+$('#send').onclick=()=>{if(busy)stopGen();else send();};
+$('#text').addEventListener('keydown',e=>{if(e.key==='Enter'&&!e.shiftKey&&!e.isComposing){e.preventDefault();if(!e.repeat)send();}});
 $('#text').addEventListener('input',e=>{e.target.style.height='auto';e.target.style.height=Math.min(220,e.target.scrollHeight)+'px';});
 if(/homeLLM\//.test(navigator.userAgent))document.body.classList.add('inapp');
 try{$('#web').checked=localStorage.getItem('homellm.web')!=='0';$('#think').checked=localStorage.getItem('homellm.think')==='1';}catch(e){}
