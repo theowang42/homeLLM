@@ -685,7 +685,7 @@ $('#text').addEventListener('keydown',e=>{if(e.key!=='Enter'||e.shiftKey)return;
 $('#text').addEventListener('input',e=>{e.target.style.height='auto';e.target.style.height=Math.min(220,e.target.scrollHeight)+'px';});
 if(/homeLLM\//.test(navigator.userAgent))document.body.classList.add('inapp');
 try{$('#web').checked=localStorage.getItem('homellm.web')!=='0';$('#think').checked=localStorage.getItem('homellm.think')==='1';}catch(e){}
-$('#web').onchange=e=>{try{localStorage.setItem('homellm.web',e.target.checked?'1':'0')}catch(_){}};
+$('#web').onchange=e=>{try{localStorage.setItem('homellm.web',e.target.checked?'1':'0')}catch(_){}if(e.target.checked&&!$('#think').checked){$('#think').checked=true;$('#think').onchange({target:$('#think')});}};
 $('#think').onchange=e=>{try{localStorage.setItem('homellm.think',e.target.checked?'1':'0')}catch(_){}};
 loadConvs();
 </script>

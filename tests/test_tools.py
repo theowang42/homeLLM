@@ -11,3 +11,41 @@ def test_html_to_text_strips_script_and_tags():
 def test_describe():
     assert describe("web_search", {"query": "天气"}) == "搜索「天气」"
     assert describe("fetch_page", {"url": "https://a.b"}) == "读取 https://a.b"
+
+
+def test_html_to_text_keeps_links_resolved_and_deduped():
+    html = '<body><p>看 <a href="/docs/a">文档</a> 和 <a href="/docs/a">文档</a>，<a href="javascript:void(0)">菜单</a></p><nav><a href="/x">导航</a></nav></body>'
+    t = html_to_text(html, "https://e.com/p/")
+    assert "[文档](https://e.com/docs/a)" in t
+    assert t.count("https://e.com/docs/a") == 1
+    assert "javascript" not in t and "导航" not in t
+
+
+def test_locate_and_paging():
+    import asyncio
+    from homellm import tools
+    text = "开头。" + "x" * 3000 + "价格 99 元" + "y" * 3000 + "结尾"
+    tools._page_cache["https://t.test/"] = text
+    r = asyncio.run(tools.fetch_page("https://t.test/", query="价格"))
+    assert "价格 99 元" in r and "出现 1 次" in r
+    tools.MAX_PAGE_CHARS, keep = 100, tools.MAX_PAGE_CHARS
+    try:
+        r = asyncio.run(tools.fetch_page("https://t.test/", offset=3003))
+        assert r.startswith("[全页") and "offset=3103" in r
+    finally:
+        tools.MAX_PAGE_CHARS = keep
+
+
+def test_describe_fetch_variants():
+    assert describe("fetch_page", {"url": "u", "query": "q"}) == "读取 u，找「q」"
+    assert describe("fetch_page", {"url": "u", "offset": 50}) == "读取 u，从第 50 字起"
+
+
+def test_locate_prefers_phrase_and_caps_output():
+    from homellm import tools
+    text = ("in version 3 " * 2000) + "asyncio.timeout Added in version 3.11" + (" in " * 2000)
+    tools._page_cache["https://t2.test/"] = text
+    r = tools._locate(text, "asyncio.timeout Added in version 3.11")
+    assert "出现 1 次" in r and len(r) < 3000
+    r = tools._locate(text, "没有的词 version")
+    assert len(r) <= tools.MAX_PAGE_CHARS + 400

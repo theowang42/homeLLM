@@ -279,16 +279,27 @@ class RegenIn(BaseModel):
     web: bool = True
 
 
-MAX_TOOL_ROUNDS = 5
+MAX_TOOL_ROUNDS = 20
+KEEP_FULL_TOOL_RESULTS = 4   # 更早的工具结果裁短，省上下文
+TRIMMED_TOOL_CHARS = 1500
 FILES_DIR = HOME / "files"
 _stop_flags: set[str] = set()
 TEXT_EXT = {".txt", ".md", ".py", ".js", ".ts", ".json", ".csv", ".html", ".css", ".sh", ".yaml", ".yml", ".toml", ".log", ".xml", ".sql", ".go", ".rs", ".java", ".c", ".cpp", ".h", ".swift", ".rb"}
 
 
-def _system_prompt() -> str:
+def _system_prompt(web: bool = False) -> str:
     now = datetime.now().astimezone()
-    return (f"现在是 {now:%Y-%m-%d %H:%M}（{now.tzname()}）。用用户的语言回答。"
-            "需要最新信息或不确定的事实时用 web_search；引用网页时给出链接。")
+    base = f"现在是 {now:%Y-%m-%d %H:%M}（{now.tzname()}）。用用户的语言回答。"
+    if not web:
+        return base
+    return base + (
+        "\n\n你有两个工具：web_search 搜索，fetch_page 读网页。做需要上网的任务时按这个套路走：\n"
+        "1. 不知道网址先 web_search；知道网站就直接 fetch_page 它的首页。\n"
+        "2. 页面里的链接写成 [文字](网址)。要进哪个页面，就拿那个网址再调一次 fetch_page，可以连续点很多层，不要只看首页就下结论。\n"
+        "3. 页面太长：fetch_page 加 query 只看关键词附近；加 offset 往后翻。\n"
+        "4. 没找到就换个入口（站内别的链接、换搜索词、搜「site:域名 关键词」），多试几次再放弃。\n"
+        "5. 只根据读到的内容回答，别凭印象补。实在找不到就直说，并列出你看过哪些页面。\n"
+        "6. 回答时给出来源链接。")
 
 
 def _message_for_model(m: dict) -> dict:
@@ -316,9 +327,18 @@ def _message_for_model(m: dict) -> dict:
     return {"role": m["role"], "content": text}
 
 
+def _trim_old_tool_results(messages: list[dict]) -> None:
+    """只保留最近几条工具结果的全文，更早的裁短，免得十几轮下来上下文爆掉。"""
+    idx = [i for i, m in enumerate(messages) if m.get("role") == "tool"]
+    for i in idx[:-KEEP_FULL_TOOL_RESULTS]:
+        c = messages[i]["content"]
+        if len(c) > TRIMMED_TOOL_CHARS:
+            messages[i]["content"] = c[:TRIMMED_TOOL_CHARS] + "\n[…早先的结果已裁短，需要可再读一次]"
+
+
 async def _stream_reply(cid: str, model: str, thinking: bool, web: bool):
     """带全部历史问 oMLX，模型要用工具就执行再问，流式转发，结束（或被打断）时存回复。"""
-    messages = [{"role": "system", "content": _system_prompt()}]
+    messages = [{"role": "system", "content": _system_prompt(web)}]
     messages += [_message_for_model(m) for m in store.messages(cid)]
 
     def sse(obj):
@@ -407,6 +427,7 @@ async def _stream_reply(cid: str, model: str, thinking: bool, web: bool):
                 result = await tools.run_tool(c["name"], args)
                 yield sse({"t": "tool_done", "d": desc, "n": len(result)})
                 messages.append({"role": "tool", "tool_call_id": c["id"], "name": c["name"], "content": result})
+            _trim_old_tool_results(messages)
     except (asyncio.CancelledError, GeneratorExit):
         # 用户点了停止（浏览器断开），把已经生成的部分存下来
         save(stopped=True)
