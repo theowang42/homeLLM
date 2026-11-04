@@ -66,6 +66,9 @@ d = json.load(open(p)) if os.path.exists(p) else {}
 d.setdefault("server", {}).update({"host": "0.0.0.0", "port": port})
 d.setdefault("auth", {})["api_key"] = key
 d.setdefault("model", {}).setdefault("model_dir", os.path.expanduser("~/.omlx/models"))
+it = d.setdefault("idle_timeout", {})
+if not it.get("idle_timeout_seconds"):
+    it["idle_timeout_seconds"] = 1800   # 30 分钟没人用就自动卸载模型，别白占 20GB 内存
 json.dump(d, open(p, "w"), indent=2, ensure_ascii=False)
 PY
 ok "oMLX 绑 0.0.0.0:$OMLX_PORT，API key 在 $OMLX_HOME/api_key"
