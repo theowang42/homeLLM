@@ -75,7 +75,9 @@ src/homellm/
 ```
 mac/
   main.swift    WebKit 壳：窗口、菜单、外链交给默认浏览器、选文件
-  make_icon.py  画图标
+  AppIcon.png   图标（1024×1024）
+  icon-src/     图标是怎么画的：Mac mini 的三维模型 + 合成脚本
+  make_icon.py  把 AppIcon.png 缩成各个尺寸
   build.sh      编译成 homeLLM.app
 ```
 

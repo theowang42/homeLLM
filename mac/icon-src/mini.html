@@ -1,0 +1,136 @@
+<!doctype html>
+<meta charset="utf-8">
+<style>html,body{margin:0;background:transparent;overflow:hidden}canvas{display:block;width:100vw;height:100vw}</style>
+<body><script src="three.js"></script>
+<script>
+// 一台写实的 Mac mini（单位：厘米）。
+// 地址后面写 #角度-选项：角度 low / mid / turn；选项 mark = 顶面加一个抛光的屋顶标记。
+const [view, extra] = (location.hash || '#mid').slice(1).split('-');
+const renderer = new THREE.WebGLRenderer({ antialias: true, alpha: true, preserveDrawingBuffer: true });
+renderer.setPixelRatio(2);
+renderer.setSize(innerWidth, innerWidth, false);
+renderer.toneMapping = THREE.ACESFilmicToneMapping;
+renderer.toneMappingExposure = 1.0;
+document.body.appendChild(renderer.domElement);
+
+// 摄影棚：几块发光的柔光板。金属本身没有颜色，全靠反射它们。
+const studio = new THREE.Scene();
+studio.background = new THREE.Color(0x26272a);
+function softbox(w, h, pos, bright, fade) {
+  // fade：柔光板从中间到边缘暗下去，反射出来才有过渡，不是一块死白
+  const c = document.createElement('canvas'); c.width = c.height = 256;
+  const g = c.getContext('2d');
+  const grd = g.createRadialGradient(128, 128, 0, 128, 128, 128 * 1.42);
+  grd.addColorStop(0, '#fff'); grd.addColorStop(fade ? 0.55 : 1, fade ? '#666' : '#fff'); grd.addColorStop(1, fade ? '#000' : '#fff');
+  g.fillStyle = grd; g.fillRect(0, 0, 256, 256);
+  const tex = new THREE.CanvasTexture(c); tex.colorSpace = THREE.SRGBColorSpace;
+  const m = new THREE.MeshBasicMaterial({ map: tex, color: new THREE.Color(1, 1, 1).multiplyScalar(bright), side: THREE.DoubleSide, toneMapped: false });
+  const p = new THREE.Mesh(new THREE.PlaneGeometry(w, h), m);
+  p.position.set(...pos); p.lookAt(0, 0, 0); studio.add(p);
+}
+softbox(140, 140, [0, 75, -20], 2.6, true);   // 顶上的大柔光：顶面的底色
+softbox(90, 90, [-80, 30, 45], 3.6, true);    // 左前主光，面积大、不刺眼
+softbox(80, 80, [85, 26, 30], 2.2, true);     // 右侧补光
+softbox(140, 30, [0, 14, -90], 3.2, true);    // 背后的轮廓光
+softbox(140, 60, [0, 14, 95], 2.4, true);     // 正前方：正面是亮的银色，不是黑的
+const env = new THREE.PMREMGenerator(renderer).fromScene(studio, 0.03).texture;
+
+const scene = new THREE.Scene();
+scene.environment = env;
+// 一盏靠得很近的灯，从后上方扫过顶面：近大远小，顶面才有从亮到暗的过渡
+const sweep = new THREE.PointLight(0xffffff, 1500, 0, 2);
+sweep.position.set(-9, 13, -19);
+scene.add(sweep);
+const kick = new THREE.PointLight(0xffffff, 500, 0, 2);
+kick.position.set(16, 6, 22);
+scene.add(kick);
+
+const W = 12.7, H = 5.0, R = 2.7, B = 0.3, LIFT = 0.45;
+const mini = new THREE.Group();
+scene.add(mini);
+
+function roundedSquare(half, r, n = 140) {
+  // 轮廓直接用一圈点给出，相邻两点不重合。
+  // （之前用 lineTo + absarc，圆弧起点和直线终点差了 1e-16，出了极短的边，倒角在那里算歪，就是左上角那个缺口。）
+  const pts = [];
+  [[half - r, -half + r, -Math.PI / 2], [half - r, half - r, 0], [-half + r, half - r, Math.PI / 2], [-half + r, -half + r, Math.PI]].forEach(([cx, cy, a0]) => {
+    for (let i = 0; i <= n; i++) { const a = a0 + (i / n) * Math.PI / 2; pts.push(new THREE.Vector2(cx + r * Math.cos(a), cy + r * Math.sin(a))); }
+  });
+  return new THREE.Shape(pts);
+}
+const alu = new THREE.MeshStandardMaterial({ color: 0xe4e5e8, metalness: 1, roughness: 0.56 });  // 喷砂阳极氧化铝：哑光，高光是散开的
+const body = new THREE.Mesh(new THREE.ExtrudeGeometry(roundedSquare(W / 2 - B, R - B), { depth: H - 2 * B, bevelEnabled: true, bevelThickness: B, bevelSize: B, bevelSegments: 40, curveSegments: 12 }), alu);
+body.rotation.x = -Math.PI / 2;
+body.position.y = LIFT + B;
+mini.add(body);
+
+const foot = new THREE.Mesh(new THREE.CylinderGeometry(4.9, 4.9, LIFT + 0.2, 96), new THREE.MeshStandardMaterial({ color: 0x060607, roughness: 0.7 }));
+foot.position.y = (LIFT + 0.2) / 2;
+mini.add(foot);
+
+function pill(w, h) {
+  const s = new THREE.Shape(), r = h / 2;
+  s.moveTo(-w / 2 + r, -r); s.lineTo(w / 2 - r, -r); s.absarc(w / 2 - r, 0, r, -Math.PI / 2, Math.PI / 2);
+  s.lineTo(-w / 2 + r, r); s.absarc(-w / 2 + r, 0, r, Math.PI / 2, Math.PI * 1.5);
+  return new THREE.ShapeGeometry(s, 24);
+}
+// 正面：两个 USB-C（外面一圈浅色的倒角，里面是黑的）、耳机孔、指示灯
+const dark = new THREE.MeshStandardMaterial({ color: 0x030304, roughness: 0.4 });
+const rim = new THREE.MeshStandardMaterial({ color: 0x9a9da3, metalness: 1, roughness: 0.25 });
+const FZ = W / 2 + 0.004, PY = LIFT + 2.05;
+for (const px of [-4.05, -2.25]) {
+  const a = new THREE.Mesh(pill(0.94, 0.36), rim); a.position.set(px, PY, FZ); mini.add(a);
+  const b = new THREE.Mesh(pill(0.84, 0.26), dark); b.position.set(px, PY, FZ + 0.002); mini.add(b);
+}
+const jr = new THREE.Mesh(new THREE.CircleGeometry(0.235, 48), rim); jr.position.set(-0.65, PY, FZ); mini.add(jr);
+const jack = new THREE.Mesh(new THREE.CircleGeometry(0.185, 48), dark); jack.position.set(-0.65, PY, FZ + 0.002); mini.add(jack);
+const led = new THREE.Mesh(new THREE.CircleGeometry(0.075, 24), new THREE.MeshBasicMaterial({ color: new THREE.Color(1, 1, 1).multiplyScalar(2), toneMapped: false }));
+led.position.set(4.6, PY, FZ); mini.add(led);
+
+
+const GLOWS = { glow: [0xff9f0a, 0xff375f, 0xbf5af2, 0x0a84ff], amber: [0xffb020, 0xff9f0a, 0xff9f0a, 0xffb020], violet: [0x7d5cff, 0xbf5af2, 0x5e5ce6, 0x0a84ff] }[extra];
+if (GLOWS) {
+  const spots = [[-9.5, 0.1, 6.5], [-3.2, 0.1, 9.6], [3.2, 0.1, 9.6], [9.5, 0.1, 6.5]];
+  spots.forEach((p, i) => { const l = new THREE.PointLight(GLOWS[i], 46, 0, 2); l.position.set(...p); scene.add(l); });
+  led.material.color.set(GLOWS[1]).multiplyScalar(3);
+}
+
+if (extra === 'orb') {
+  // 顶面正中一团转着的彩光，像 HomePod 顶上那样：机器里有东西醒着
+  const c = document.createElement('canvas'); c.width = c.height = 512;
+  const g = c.getContext('2d');
+  const cg = g.createConicGradient(0.6, 256, 256);
+  ['#ff9f0a', '#ff375f', '#bf5af2', '#0a84ff', '#5ac8fa', '#bf5af2', '#ff9f0a'].forEach((col, i, a) => cg.addColorStop(i / (a.length - 1), col));
+  g.filter = 'blur(26px)';
+  g.fillStyle = cg; g.beginPath(); g.arc(256, 256, 170, 0, Math.PI * 2); g.fill();
+  g.filter = 'blur(18px)';
+  g.fillStyle = 'rgba(255,255,255,0.9)'; g.beginPath(); g.arc(256, 256, 62, 0, Math.PI * 2); g.fill();
+  const tex = new THREE.CanvasTexture(c); tex.colorSpace = THREE.SRGBColorSpace;
+  const m = new THREE.Mesh(new THREE.PlaneGeometry(8.4, 8.4), new THREE.MeshBasicMaterial({ map: tex, transparent: true, toneMapped: false, depthWrite: false }));
+  m.rotation.x = -Math.PI / 2; m.position.set(0, LIFT + H + 0.004, 0); mini.add(m);
+}
+
+if (extra === 'blue') {
+  // 机器上方有一个蓝色气泡：给顶面一点蓝色的反光
+  const l = new THREE.PointLight(0x2f8cff, 150, 0, 2); l.position.set(0, LIFT + H + 4.2, 0.5); scene.add(l);
+}
+
+if (extra === 'mark') {
+  // 顶面正中一个抛光的屋顶标记（真机这里是苹果标志，开源项目不能用）
+  const polished = new THREE.MeshStandardMaterial({ color: 0xf4f5f7, metalness: 1, roughness: 0.06 });
+  for (const sgn of [-1, 1]) {
+    const m = new THREE.Mesh(pill(2.5, 0.46), polished);
+    m.rotation.set(-Math.PI / 2, 0, -sgn * 0.62);
+    m.position.set(sgn * 0.93, LIFT + H + 0.003, -0.05);
+    mini.add(m);
+  }
+}
+
+const V = { low: { p: [0, 17, 58], yaw: 0 }, mid: { p: [0, 23, 55], yaw: 0 }, turn: { p: [0, 22, 55], yaw: -0.5 } }[view] || { p: [0, 23, 55], yaw: 0 };
+mini.rotation.y = V.yaw;
+const cam = new THREE.PerspectiveCamera(17, 1, 1, 500);
+cam.position.set(...V.p);
+cam.lookAt(0, 2.5, 0);
+renderer.render(scene, cam);
+document.title = 'done';
+</script>

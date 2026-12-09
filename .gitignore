@@ -4,3 +4,5 @@ __pycache__/
 .pytest_cache/
 dist/
 dist/
+mac/icon-src/three.js
+mac/icon-src/*.png
