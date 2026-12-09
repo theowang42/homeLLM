@@ -3,9 +3,10 @@
 搜索走 Exa 的免 key MCP 接口（和 pi-web-access 一样）。注意：搜索词会发给 Exa，
 聊天内容本身不会。读网页是我们自己去抓，只有那个网址知道你来过。
 """
+import asyncio
+import ipaddress
 import json
 import re
-from collections import OrderedDict
 from html import unescape
 from urllib.parse import urljoin
 
@@ -17,6 +18,7 @@ MAX_PAGE_CHARS = 12000
 SNIPPET = 500          # 关键词定位时每个命中前后各给多少字
 MAX_SNIPPETS = 6
 _CACHE_SIZE = 40
+FAKE_IP = ipaddress.ip_network("198.18.0.0/15")   # 开着代理软件时域名会解析到这个假地址段，真正的解析在代理那头
 
 TOOLS = [
     {"type": "function", "function": {
@@ -37,39 +39,48 @@ TOOLS = [
 ]
 
 
+UA = "Mozilla/5.0 (Macintosh; Intel Mac OS X 10_15_7) AppleWebKit/605.1.15 (KHTML, like Gecko) Version/17.0 Safari/605.1.15"
+
+
+async def get_public(url: str) -> httpx.Response:
+    """只抓公网网页。每一跳都先解析域名，落在本机、内网、Tailscale 网段就拒绝——
+    不然模型（或者网页里的一句话）能借这台机器去读路由器后台、oMLX 管理页。"""
+    async with httpx.AsyncClient(timeout=25, headers={"User-Agent": UA, "Accept-Language": "zh-CN,zh;q=0.9,en;q=0.8"}) as c:
+        for _ in range(6):
+            if not url.startswith(("http://", "https://")):
+                raise RuntimeError("只支持 http/https 网址")
+            addrs = await asyncio.get_running_loop().getaddrinfo(httpx.URL(url).host, None)
+            if not all(ip.is_global or ip in FAKE_IP for ip in (ipaddress.ip_address(a[4][0].split("%")[0]) for a in addrs)):
+                raise RuntimeError("不读本机和内网地址")
+            r = await c.get(url)
+            if not r.is_redirect:
+                return r
+            url = str(r.url.join(r.headers["location"]))
+    raise RuntimeError("跳转太多")
+
+
 async def web_search(query: str, num_results: int = 5) -> str:
     body = {"jsonrpc": "2.0", "id": 1, "method": "tools/call",
-            "params": {"name": "web_search_exa",
-                       "arguments": {"query": query, "numResults": num_results}}}
-    headers = {"Content-Type": "application/json",
-               "Accept": "application/json, text/event-stream",
-               "x-exa-source": "homellm"}
+            "params": {"name": "web_search_exa", "arguments": {"query": query, "numResults": num_results}}}
+    headers = {"Accept": "application/json, text/event-stream", "x-exa-source": "homellm"}
     async with httpx.AsyncClient(timeout=40) as c:
         r = await c.post(EXA_MCP_URL + "?tools=web_search_exa", json=body, headers=headers)
-    if r.status_code == 429:
-        return "搜索失败：Exa 免费额度被限流（429），稍后再试。"
     if r.status_code != 200:
-        return f"搜索失败：HTTP {r.status_code}"
-    parsed = None
-    for line in r.text.splitlines():
-        if line.startswith("data:"):
-            try:
-                cand = json.loads(line[5:].strip())
-                if cand.get("result") or cand.get("error"):
-                    parsed = cand
-                    break
-            except json.JSONDecodeError:
-                continue
-    if parsed is None:
+        return "搜索失败：Exa 免费额度被限流（429），稍后再试。" if r.status_code == 429 else f"搜索失败：HTTP {r.status_code}"
+    parsed = {}
+    for raw in [l[5:] for l in r.text.splitlines() if l.startswith("data:")] or [r.text]:  # SSE 或普通 JSON
         try:
-            parsed = json.loads(r.text)
+            parsed = json.loads(raw)
         except json.JSONDecodeError:
-            return "搜索失败：返回格式不认识"
+            continue
+        if parsed.get("result") or parsed.get("error"):
+            break
     if parsed.get("error"):
         return f"搜索失败：{parsed['error'].get('message', '未知错误')}"
-    texts = [c.get("text", "") for c in parsed.get("result", {}).get("content", []) if c.get("type") == "text"]
-    out = "\n".join(texts).strip() or "没有搜到结果"
-    return out[:MAX_RESULT_CHARS]
+    if "result" not in parsed:
+        return "搜索失败：返回格式不认识"
+    texts = [c.get("text", "") for c in parsed["result"].get("content", []) if c.get("type") == "text"]
+    return ("\n".join(texts).strip() or "没有搜到结果")[:MAX_RESULT_CHARS]
 
 
 _SCRIPT = re.compile(r"<(script|style|noscript|svg|nav|footer|aside|form)[^>]*>.*?</\1>", re.S | re.I)
@@ -106,27 +117,21 @@ def html_to_text(html: str, base_url: str = "") -> str:
     return _NL.sub("\n\n", text).strip()
 
 
-_page_cache: "OrderedDict[str, str]" = OrderedDict()
+_page_cache: dict[str, str] = {}   # 最近读过的页面，翻页和定位不用重抓
 
 
 async def _get_text(url: str) -> str:
-    if url in _page_cache:
-        _page_cache.move_to_end(url)
-        return _page_cache[url]
-    async with httpx.AsyncClient(timeout=25, follow_redirects=True,
-                                 headers={"User-Agent": "Mozilla/5.0 (Macintosh) homellm",
-                                          "Accept-Language": "zh-CN,zh;q=0.9,en;q=0.8"}) as c:
-        r = await c.get(url)
-    if r.status_code != 200:
-        raise RuntimeError(f"HTTP {r.status_code}")
-    ctype = r.headers.get("content-type", "")
-    if "pdf" in ctype or "octet-stream" in ctype:
-        raise RuntimeError("这是文件不是网页，读不了")
-    text = html_to_text(r.text, str(r.url)) if "html" in ctype else r.text
-    _page_cache[url] = text
-    while len(_page_cache) > _CACHE_SIZE:
-        _page_cache.popitem(last=False)
-    return text
+    if url not in _page_cache:
+        r = await get_public(url)
+        ctype = r.headers.get("content-type", "")
+        if r.status_code != 200:
+            raise RuntimeError(f"HTTP {r.status_code}")
+        if "pdf" in ctype or "octet-stream" in ctype:
+            raise RuntimeError("这是文件不是网页，读不了")
+        if len(_page_cache) >= _CACHE_SIZE:
+            del _page_cache[next(iter(_page_cache))]
+        _page_cache[url] = html_to_text(r.text, str(r.url)) if "html" in ctype else r.text
+    return _page_cache[url]
 
 
 def _locate(text: str, query: str) -> str:
@@ -151,26 +156,20 @@ def _locate(text: str, query: str) -> str:
         else:
             spans.append([a, b])
     out = [f"全页 {len(text)} 字，「{used}」出现 {len(hits)} 次，下面是命中附近的片段（位置可用于 offset）："]
-    total = 0
-    shown = 0
-    for a, b in spans:
+    for a, b in spans[:MAX_SNIPPETS]:
         piece = f"\n--- 位置 {a} ---\n…{text[a:b]}…"
-        if shown >= MAX_SNIPPETS or total + len(piece) > MAX_PAGE_CHARS:
+        if sum(map(len, out[1:])) + len(piece) > MAX_PAGE_CHARS:
             break
         out.append(piece)
-        total += len(piece)
-        shown += 1
-    if shown < len(spans):
-        out.append(f"\n（还有 {len(spans) - shown} 处没列出，换更具体的词或用 offset 去看）")
+    if len(out) - 1 < len(spans):
+        out.append(f"\n（还有 {len(spans) - len(out) + 1} 处没列出，换更具体的词或用 offset 去看）")
     return "\n".join(out)
 
 
 async def fetch_page(url: str, query: str = "", offset: int = 0) -> str:
-    if not url.startswith(("http://", "https://")):
-        return "读取失败：只支持 http/https 网址"
     try:
         text = await _get_text(url)
-    except (httpx.HTTPError, RuntimeError) as e:
+    except (httpx.HTTPError, RuntimeError, OSError) as e:
         return f"读取失败：{e}"
     if not text:
         return "页面没有正文（可能是纯 JS 渲染的页面）"
@@ -187,10 +186,13 @@ async def fetch_page(url: str, query: str = "", offset: int = 0) -> str:
 
 
 async def run_tool(name: str, args: dict) -> str:
-    if name == "web_search":
-        return await web_search(str(args.get("query", "")))
-    if name == "fetch_page":
-        return await fetch_page(str(args.get("url", "")), str(args.get("query", "") or ""), args.get("offset") or 0)
+    try:
+        if name == "web_search":
+            return await web_search(str(args.get("query", "")))
+        if name == "fetch_page":
+            return await fetch_page(str(args.get("url", "")), str(args.get("query") or ""), args.get("offset") or 0)
+    except Exception as e:  # noqa: BLE001  工具出错告诉模型，别让整条回复断掉
+        return f"工具出错：{e}"
     return f"没有这个工具：{name}"
 
 

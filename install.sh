@@ -145,8 +145,7 @@ echo "  给程序用的 OpenAI 兼容接口"
 echo "    http://$LAN_IP:$OMLX_PORT/v1    key 见 $OMLX_HOME/api_key"
 echo
 if [ "$MODEL_COUNT" = "0" ]; then
-  echo "  还没有模型：打开 http://$LAN_IP:$OMLX_PORT/admin 搜索下载"
-  echo "  64 GB 机器推荐 mlx-community/Qwen3.6-35B-A3B-4bit（20 GB）"
+  echo "  还没有模型：打开上面的网页，点右上角的方块图标，里面有按这台机器内存挑好的推荐"
 else
   echo "  终端看状态：homellm status"
 fi

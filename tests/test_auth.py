@@ -43,12 +43,27 @@ def test_context_counts(client, monkeypatch):
     import homellm.server as server
 
     async def fake_tokenize(model, messages):
-        return len(messages[0]["content"]), 1000
+        return sum(len(m["content"]) for m in messages), 1000
+
+    async def fake_models():
+        return [{"id": "m", "loaded": True}]
     monkeypatch.setattr(server.omlx, "tokenize", fake_tokenize)
+    monkeypatch.setattr(server.omlx, "models", fake_models)
     c.post("/api/login", json={"password": auth.password()})
+    assert c.get("/api/context", params={"model": "not-loaded"}).json()["max"] == 0  # 没加载的模型不去数
     conv = c.post("/api/conversations", json={}).json()
     server.store.add_message(conv["id"], "user", "12345")
     server.store.add_message(conv["id"], "assistant", "1234567890")
     r = c.get("/api/context", params={"model": "m", "cid": conv["id"]}).json()
     assert r["user"] == 5 and r["assistant"] == 10 and r["max"] == 1000
     assert r["total"] == r["system"] + 15 and r["system"] > 0
+
+
+def test_guards(client):
+    c, auth = client
+    # 别的网站发来的操作请求一律拒绝
+    assert c.post("/api/omlx/restart", headers={"Origin": "http://evil.example"}).status_code == 403
+    # 密码连错 5 次，第 6 次连对的也先挡住
+    for _ in range(5):
+        assert c.post("/api/login", json={"password": "wrong"}).status_code == 401
+    assert c.post("/api/login", json={"password": auth.password()}).status_code == 429

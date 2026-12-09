@@ -2,13 +2,15 @@
 import asyncio
 import base64
 import hashlib
+import html
+import ipaddress
 import json
 import mimetypes
-import os
-import subprocess
+import re
 import time
 from datetime import datetime
 from pathlib import Path
+from urllib.parse import urlsplit
 
 import httpx
 from fastapi import FastAPI, HTTPException, Request, UploadFile
@@ -19,22 +21,21 @@ from . import auth, calls, models as mdl, omlx, sysinfo, tools
 from .store import HOME, Store
 
 WEB = Path(__file__).parent / "web"
+CONFIG_PATH = HOME / "config.json"
+FILES_DIR = HOME / "files"
+MAX_TOOL_ROUNDS = 20
+KEEP_FULL_TOOL_RESULTS = 4   # 更早的工具结果裁短，省上下文
+TRIMMED_TOOL_CHARS = 1500
+TEXT_EXT = set(".txt .md .py .js .ts .json .csv .html .css .sh .yaml .yml .toml .log .xml .sql .go .rs .java .c .cpp .h .swift .rb".split())
+TAILNET = [ipaddress.ip_network("100.64.0.0/10"), ipaddress.ip_network("fd7a:115c:a1e0::/48")]
+SANDBOX = {"Content-Security-Policy": "sandbox allow-scripts allow-forms allow-popups", "X-Content-Type-Options": "nosniff"}
+PAGE = "<p style='font:15px -apple-system,sans-serif;padding:24px;color:#555'>%s</p>"
+
 app = FastAPI(title="homellm")
 store = Store()
-
-
-LOGIN_HTML = """<!doctype html><html lang="zh-CN"><head><meta charset="utf-8"><meta name="viewport" content="width=device-width,initial-scale=1"><title>homeLLM · 登录</title>
-<style>body{margin:0;min-height:100vh;display:flex;align-items:center;justify-content:center;background:#f6f6f4;font:15px/1.6 -apple-system,BlinkMacSystemFont,"PingFang SC",sans-serif;color:#1f1f1f}
-.card{background:#fff;border:1px solid #e7e7e4;border-radius:14px;padding:28px 28px 24px;width:min(92vw,360px)}h1{font-size:18px;margin:0 0 4px}p{margin:0 0 18px;color:#8a8a85;font-size:13px}
-input{width:100%;box-sizing:border-box;font:inherit;padding:10px 12px;border:1px solid #d9d9d5;border-radius:10px;outline:0}input:focus{border-color:#8a8a85}
-button{margin-top:12px;width:100%;font:inherit;padding:10px;border:0;border-radius:10px;background:#2b2b2b;color:#fff;cursor:pointer}.err{color:#c73a3a;font-size:13px;margin-top:10px;min-height:1.2em}</style></head>
-<body><form class="card" id="f"><h1>homeLLM</h1><p>这台机器的家庭模型服务器。输入密码进入。</p>
-<input type="password" id="pw" placeholder="密码" autocomplete="current-password" autofocus><button>进入</button><div class="err" id="err"></div></form>
-<script>document.getElementById('f').onsubmit=async e=>{e.preventDefault();const r=await fetch('/api/login',{method:'POST',headers:{'content-type':'application/json'},body:JSON.stringify({password:document.getElementById('pw').value})});
-if(r.ok)location.href='/';else document.getElementById('err').textContent='密码不对';};</script></body></html>"""
-
-
-CONFIG_PATH = HOME / "config.json"
+_stop_flags: set[str] = set()
+_tok_cache: dict[tuple, int] = {}
+_background: set[asyncio.Task] = set()
 
 
 def load_config() -> dict:
@@ -44,44 +45,52 @@ def load_config() -> dict:
         return {}
 
 
-def save_config(d: dict) -> None:
-    CONFIG_PATH.parent.mkdir(parents=True, exist_ok=True)
-    CONFIG_PATH.write_text(json.dumps(d, ensure_ascii=False, indent=2))
+def _with_cookie(resp):
+    resp.set_cookie(auth.COOKIE, auth.token(), max_age=365 * 86400, httponly=True, samesite="lax")
+    return resp
 
 
-def _is_private_ok(ip: str) -> bool:
-    """局域网关掉时，只放行本机和 Tailscale（100.64.0.0/10，WireGuard 加密）。"""
-    import ipaddress
-    try:
-        a = ipaddress.ip_address(ip.split("%")[0])
-    except ValueError:
-        return False
-    return a.is_loopback or a in ipaddress.ip_network("100.64.0.0/10") or a in ipaddress.ip_network("fd7a:115c:a1e0::/48")
+@app.exception_handler(mdl.ModelError)
+@app.exception_handler(RuntimeError)
+@app.exception_handler(httpx.HTTPStatusError)
+async def readable_error(_request, e):
+    """给人看的错误原样返回：模型操作出错 400，oMLX 报错沿用它的状态码，其余 502。"""
+    if isinstance(e, httpx.HTTPStatusError):
+        return JSONResponse({"detail": e.response.text[:300]}, e.response.status_code)
+    return JSONResponse({"detail": str(e)}, 400 if isinstance(e, mdl.ModelError) else 502)
 
 
 @app.middleware("http")
-async def require_login(request: Request, call_next):
-    path = request.url.path
-    if load_config().get("lan", True) is False:
-        ip = request.client.host if request.client else ""
-        if not _is_private_ok(ip):
-            return HTMLResponse("<p style='font:15px -apple-system,sans-serif;padding:24px'>局域网访问已关闭，请走 Tailscale。</p>", status_code=403)
-    if path in ("/login", "/api/login") or auth.check(request.cookies.get(auth.COOKIE)):
+async def gate(request: Request, call_next):
+    try:
+        ip = ipaddress.ip_address(request.client.host.split("%")[0])
+    except (AttributeError, ValueError):
+        ip = None
+    local = bool(ip and ip.is_loopback)
+    # 局域网关掉时，只放行本机和 Tailscale（WireGuard 加密）
+    if load_config().get("lan", True) is False and not (local or ip and any(ip in n for n in TAILNET)):
+        return HTMLResponse(PAGE % "局域网访问已关闭，请走 Tailscale。", 403)
+    # 别的网站不能借你的浏览器往这里发操作请求
+    origin = request.headers.get("origin")
+    if request.method not in ("GET", "HEAD") and origin and urlsplit(origin).netloc != request.headers.get("host"):
+        return JSONResponse({"detail": "跨站请求"}, 403)
+    if request.url.path in ("/login", "/api/login", "/icon.png") or auth.check(request.cookies.get(auth.COOKIE)):
         return await call_next(request)
-    # 本机访问（Mac App、本机浏览器）免密码：能坐在这台机器前的人本来就有一切权限
-    ip = request.client.host if request.client else ""
-    if ip in ("127.0.0.1", "::1"):
-        resp = await call_next(request)
-        resp.set_cookie(auth.COOKIE, auth.token(), max_age=365 * 86400, httponly=True, samesite="lax")
-        return resp
-    if path.startswith("/api/"):
-        return JSONResponse({"detail": "需要登录"}, status_code=401)
+    # 本机访问（Mac App、本机浏览器）免密码：能坐在这台机器前的人本来就有一切权限。
+    # 必须是直连、地址栏写的也是本机——经反向代理转进来的、别的域名解析到 127.0.0.1 的都不算。
+    if local and request.url.hostname in ("localhost", "127.0.0.1", "::1") and "x-forwarded-for" not in request.headers:
+        return _with_cookie(await call_next(request))
+    if request.url.path.startswith("/api/"):
+        return JSONResponse({"detail": "需要登录"}, 401)
     return RedirectResponse("/login")
 
 
+@app.get("/")
 @app.get("/login")
-async def login_page():
-    return HTMLResponse(LOGIN_HTML)
+@app.get("/icon.png")
+async def page(request: Request):
+    name = {"/login": "login.html", "/icon.png": "icon.png"}.get(request.url.path, "index.html")
+    return FileResponse(WEB / name, headers={"Cache-Control": "no-cache"})  # 改了前端刷新就能看到
 
 
 class LoginIn(BaseModel):
@@ -89,141 +98,141 @@ class LoginIn(BaseModel):
 
 
 @app.post("/api/login")
-async def login(body: LoginIn):
-    if not auth.verify(body.password):
+async def login(body: LoginIn, request: Request):
+    ip = request.client.host if request.client else ""
+    if auth.locked(ip):
+        raise HTTPException(429, "试错太多次，等一分钟")
+    if not auth.verify(body.password, ip):
         raise HTTPException(401, "密码不对")
-    resp = JSONResponse({"ok": True})
-    resp.set_cookie(auth.COOKIE, auth.token(), max_age=365 * 86400, httponly=True, samesite="lax")
-    return resp
+    return _with_cookie(JSONResponse({"ok": True}))
 
 
 @app.get("/api/password")
-async def api_password(request: Request):
+async def api_password():
     """已登录的设备可以看密码，方便给手机输。"""
     return {"password": auth.password()}
 
 
-@app.post("/api/logout")
-async def logout():
-    resp = JSONResponse({"ok": True})
-    resp.delete_cookie(auth.COOKIE)
-    return resp
+class ConfigIn(BaseModel):
+    lan: bool
 
 
-@app.get("/")
-async def index():
-    # 不让浏览器缓存页面，改了前端刷新就能看到
-    return FileResponse(WEB / "index.html", headers={"Cache-Control": "no-cache"})
+@app.get("/api/config")
+async def api_config():
+    return {"lan": load_config().get("lan", True)}
 
 
-_tok_cache: dict[tuple, int] = {}
+@app.post("/api/config")
+async def api_config_set(body: ConfigIn):
+    CONFIG_PATH.parent.mkdir(parents=True, exist_ok=True)
+    CONFIG_PATH.write_text(json.dumps({**load_config(), "lan": body.lan}, ensure_ascii=False, indent=2))
+    return {"lan": body.lan}
 
 
-async def _count(model: str, key: tuple, messages: list[dict]) -> tuple[int, int]:
-    """按 (模型, 消息id, 内容长度) 缓存 token 数，聊天记录不变就不重算。"""
-    k = (model, *key)
-    n, mx = _tok_cache.get(k), 0
-    if n is None:
-        n, mx = await omlx.tokenize(model, messages)
-        _tok_cache[k] = n
-        _tok_cache[(model, "max")] = mx
-    return n, _tok_cache.get((model, "max"), 0)
+# ---- 面板 ----
+@app.get("/api/status")
+async def api_status():
+    """面板一屏要的全部：服务、内存、模型、最近调用。oMLX 挂了也要能返回。"""
+    out = {"omlx": None, "error": None, "memory": sysinfo.memory(), "models": [], "calls": calls.recent(12)}
+    try:
+        st, out["models"] = await asyncio.gather(omlx.status(), omlx.models())
+        out["omlx"] = {"version": st.get("version"), "uptime": st.get("uptime_seconds"),
+                       "active_requests": st.get("active_requests", 0), "total_requests": st.get("total_requests", 0),
+                       "avg_tps": st.get("avg_generation_tps"), "model_memory": st.get("model_memory_used")}
+    except Exception as e:  # noqa: BLE001
+        out["error"] = f"oMLX 连不上：{e}"
+    return out
+
+
+async def _count(model: str, key: tuple, message: dict) -> int:
+    """一条消息占多少 token。按 (模型, 消息 id, 内容长度) 缓存，聊天记录不变就不重算。
+    有的聊天模板要求必须有用户消息，所以系统提示和模型回复都搭一条占位的用户消息去数，再减掉占位那条。"""
+    async def tokens(key: tuple, messages: list[dict]) -> int:
+        if (model, *key) not in _tok_cache:
+            _tok_cache[(model, *key)], _tok_cache[(model, "max")] = await omlx.tokenize(model, messages)
+        return _tok_cache[(model, *key)]
+
+    if len(_tok_cache) > 20000:
+        _tok_cache.clear()
+    filler = {"role": "user", "content": "x"}
+    if message["role"] == "user":
+        return await tokens(key, [message])
+    pair = [message, filler] if message["role"] == "system" else [filler, message]
+    return max(0, await tokens(key, pair) - await tokens(("filler",), [filler]))
 
 
 @app.get("/api/context")
 async def api_context(model: str, cid: str | None = None):
     """这个对话现在占多少上下文：系统提示 / 你的消息 / 模型回复，以及模型上限。"""
-    sysmsg = {"role": "system", "content": _system_prompt()}
-    out = {"model": model, "max": 0, "system": 0, "user": 0, "assistant": 0, "messages": 0}
+    out = {"model": model, "max": 0, "system": 0, "user": 0, "assistant": 0}
     try:
-        out["system"], out["max"] = await _count(model, ("sys", len(sysmsg["content"])), [sysmsg])
-        if cid:
-            for m in store.messages(cid):
-                n, mx = await _count(model, ("msg", m["id"], len(m["content"])),
-                                     [{"role": m["role"], "content": m["content"]}])
-                out[m["role"]] = out.get(m["role"], 0) + n
-                out["messages"] += 1
-                out["max"] = out["max"] or mx
+        # 没加载就不数：数 token 会让 oMLX 把整个模型拉进内存，打开网页不该有这个副作用
+        if any(m["id"] == model and m["loaded"] for m in await omlx.models()):
+            prompt = _system_prompt()
+            out["system"] = await _count(model, ("sys", len(prompt)), {"role": "system", "content": prompt})
+            for m in store.messages(cid) if cid else []:
+                out[m["role"]] += await _count(model, ("msg", m["id"], len(m["content"])), {"role": m["role"], "content": m["content"]})
+            out["max"] = _tok_cache.get((model, "max"), 0)
     except Exception as e:  # noqa: BLE001
         out["error"] = str(e)
     out["total"] = out["system"] + out["user"] + out["assistant"]
     return out
 
 
-_VIEW_UA = "Mozilla/5.0 (Macintosh; Intel Mac OS X 10_15_7) AppleWebKit/605.1.15 (KHTML, like Gecko) Version/17.0 Safari/605.1.15"
-_VIEW_INJECT = """<base href="%s"><style>html{scroll-behavior:auto}</style>
-<script>
-// 内置浏览器：点链接告诉外面那层，由它经代理重新打开，否则会撞上网站的禁止嵌入
-document.addEventListener('click',function(e){var a=e.target.closest&&e.target.closest('a[href]');if(!a)return;
-  var u=a.href;if(!/^https?:/.test(u))return;e.preventDefault();parent.postMessage({homellm:'nav',url:u},'*');},true);
-</script>"""
+# ---- 模型 ----
+@app.post("/api/models/pull")
+async def api_pull(body: dict):
+    return mdl.start_pull(str(body.get("repo", "")), body.get("name"))
 
 
-@app.get("/api/view")
-async def api_view(url: str):
-    """内置浏览器用：代为抓取网页，去掉"禁止嵌入"的头，补上 <base>，让它能在 iframe 里显示。"""
-    if not url.startswith(("http://", "https://")):
-        raise HTTPException(400, "只支持 http/https")
+@app.get("/api/models/pull")
+async def api_pull_status():
+    return mdl.pull_status()
+
+
+@app.get("/api/models/{what}")
+async def api_hub(what: str, q: str = ""):
+    """what = search（要带 q）或 recommend。"""
+    if what not in ("search", "recommend") or what == "search" and not q.strip():
+        return []
     try:
-        async with httpx.AsyncClient(timeout=25, follow_redirects=True,
-                                     headers={"User-Agent": _VIEW_UA, "Accept-Language": "zh-CN,zh;q=0.9,en;q=0.8"}) as c:
-            r = await c.get(url)
-    except httpx.HTTPError as e:
-        return HTMLResponse(f"<p style='font:15px -apple-system,sans-serif;padding:24px;color:#555'>打不开：{e}</p>", status_code=502)
-    ctype = r.headers.get("content-type", "")
-    if "html" not in ctype:
-        return RedirectResponse(str(r.url))
-    html = r.text
-    final = str(r.url)
-    import re as _re
-    html = _re.sub(r"<meta[^>]+http-equiv=[\"']?content-security-policy[^>]*>", "", html, flags=_re.I)
-    inject = _VIEW_INJECT % final.replace('"', "&quot;")
-    m = _re.search(r"<head[^>]*>", html, flags=_re.I)
-    html = html[:m.end()] + inject + html[m.end():] if m else inject + html
-    return HTMLResponse(html, headers={"Cache-Control": "no-store", "X-Final-Url": final})
-
-
-@app.get("/api/status")
-async def api_status():
-    """面板一屏要的全部：服务、内存、模型、最近调用。oMLX 挂了也要能返回。"""
-    out = {"omlx": None, "error": None, "memory": sysinfo.memory(),
-           "models": [], "calls": calls.recent(30), "now": time.time()}
-    try:
-        st, ms = await asyncio.gather(omlx.status(), omlx.models())
-        out["omlx"] = {
-            "version": st.get("version"),
-            "uptime": st.get("uptime_seconds"),
-            "active_requests": st.get("active_requests", 0),
-            "total_requests": st.get("total_requests", 0),
-            "avg_tps": st.get("avg_generation_tps"),
-            "model_memory": st.get("model_memory_used"),
-            "model_memory_max": st.get("model_memory_max"),
-        }
-        out["models"] = ms
+        return await asyncio.to_thread(*((mdl.search_hub, q) if what == "search" else (mdl.recommend,)))
     except Exception as e:  # noqa: BLE001
-        out["error"] = f"oMLX 连不上：{e}"
-    return out
+        raise HTTPException(502, f"HuggingFace 没连上：{e}")
 
 
-@app.post("/api/models/{model_id}/load")
-async def api_load(model_id: str):
-    try:
-        return await omlx.load(model_id)
-    except httpx.HTTPStatusError as e:
-        raise HTTPException(e.response.status_code, e.response.text[:300])
+@app.post("/api/models/{model_id}/{action}")
+async def api_load(model_id: str, action: str):
+    if action not in ("load", "unload"):
+        raise HTTPException(404)
+    return await getattr(omlx, action)(model_id)
 
 
-@app.post("/api/models/{model_id}/unload")
-async def api_unload(model_id: str):
-    try:
-        return await omlx.unload(model_id)
-    except httpx.HTTPStatusError as e:
-        raise HTTPException(e.response.status_code, e.response.text[:300])
+@app.delete("/api/models/{model_id}")
+async def api_rm(model_id: str):
+    r = await mdl.rm(model_id)
+    await mdl.rescan()
+    return r
+
+
+@app.post("/api/omlx/restart")
+async def api_omlx_restart():
+    await omlx.restart()
+    return {"ok": True}
 
 
 # ---- 会话 ----
-class NewConv(BaseModel):
+class ConvIn(BaseModel):
+    title: str | None = None
     model: str | None = None
+    pinned: bool | None = None
+    archived: bool | None = None
+
+
+def _conv(conv: dict | None) -> dict:
+    if not conv:
+        raise HTTPException(404, "没有这个对话")
+    return conv
 
 
 @app.get("/api/conversations")
@@ -232,67 +241,65 @@ async def list_convs():
 
 
 @app.post("/api/conversations")
-async def new_conv(body: NewConv):
+async def new_conv(body: ConvIn):
     return store.create_conversation(body.model)
 
 
 @app.get("/api/conversations/{cid}")
 async def get_conv(cid: str):
-    conv = store.get_conversation(cid)
-    if not conv:
-        raise HTTPException(404, "没有这个对话")
-    return conv
-
-
-class ConvPatch(BaseModel):
-    title: str | None = None
-    pinned: bool | None = None
-    archived: bool | None = None
+    return _conv(store.get_conversation(cid))
 
 
 @app.patch("/api/conversations/{cid}")
-async def patch_conv(cid: str, body: ConvPatch):
-    conv = store.update_conversation(cid, title=body.title, pinned=body.pinned, archived=body.archived)
-    if not conv:
-        raise HTTPException(404, "没有这个对话")
-    return conv
+async def patch_conv(cid: str, body: ConvIn):
+    return _conv(store.update_conversation(cid, **body.model_dump()))
 
 
 @app.delete("/api/conversations/{cid}")
 async def del_conv(cid: str):
-    if not store.delete_conversation(cid):
-        raise HTTPException(404, "没有这个对话")
+    return _conv(store.delete_conversation(cid) and {"ok": True})
+
+
+@app.delete("/api/conversations/{cid}/messages/{mid}")
+async def delete_from(cid: str, mid: int):
+    """删掉这条及之后的消息（编辑用：前端随后把改过的内容当新消息发）。"""
+    return {"deleted": store.truncate_from(cid, mid)}
+
+
+@app.post("/api/conversations/{cid}/stop")
+async def stop(cid: str):
+    _stop_flags.add(cid)
     return {"ok": True}
 
 
+# ---- 聊天 ----
 class ChatIn(BaseModel):
-    content: str
     model: str
+    content: str = ""
     thinking: bool = False
     web: bool = True
     attachments: list[dict] = []
 
 
-class RegenIn(BaseModel):
-    model: str
-    thinking: bool = False
-    web: bool = True
-
-
-MAX_TOOL_ROUNDS = 20
-KEEP_FULL_TOOL_RESULTS = 4   # 更早的工具结果裁短，省上下文
-TRIMMED_TOOL_CHARS = 1500
-FILES_DIR = HOME / "files"
-_stop_flags: set[str] = set()
-TEXT_EXT = {".txt", ".md", ".py", ".js", ".ts", ".json", ".csv", ".html", ".css", ".sh", ".yaml", ".yml", ".toml", ".log", ".xml", ".sql", ".go", ".rs", ".java", ".c", ".cpp", ".h", ".swift", ".rb"}
+@app.post("/api/conversations/{cid}/{kind}")
+async def chat(cid: str, kind: str, body: ChatIn):
+    """kind = chat：存下用户消息再答；regenerate：删掉末尾的模型回复，用同一条用户消息再答一次。"""
+    _conv(kind in ("chat", "regenerate") and store.get_conversation(cid))
+    if kind == "chat":
+        store.add_message(cid, "user", body.content, attachments=body.attachments or None)
+    else:
+        store.drop_trailing_assistant(cid)
+        if not store.messages(cid):
+            raise HTTPException(400, "没有可以重答的消息")
+    store.update_conversation(cid, model=body.model)
+    return StreamingResponse(_stream_reply(cid, body.model, body.thinking, body.web), media_type="text/event-stream",
+                             headers={"Cache-Control": "no-cache", "X-Accel-Buffering": "no"})
 
 
 def _system_prompt(web: bool = False) -> str:
     now = datetime.now().astimezone()
     base = f"现在是 {now:%Y-%m-%d %H:%M}（{now.tzname()}）。用用户的语言回答。"
-    if not web:
-        return base
-    return base + (
+    return base if not web else base + (
         "\n\n你有两个工具：web_search 搜索，fetch_page 读网页。做需要上网的任务时按这个套路走：\n"
         "1. 不知道网址先 web_search；知道网站就直接 fetch_page 它的首页。\n"
         "2. 页面里的链接写成 [文字](网址)。要进哪个页面，就拿那个网址再调一次 fetch_page，可以连续点很多层，不要只看首页就下结论。\n"
@@ -304,65 +311,42 @@ def _system_prompt(web: bool = False) -> str:
 
 def _message_for_model(m: dict) -> dict:
     """数据库里的消息 → 发给模型的格式。图片变成 image_url，文本文件直接贴进去。"""
-    atts = m.get("attachments") or []
-    if not atts:
-        return {"role": m["role"], "content": m["content"]}
-    parts, extra = [], []
-    for a in atts:
+    images, text = [], m["content"] or ""
+    for a in m.get("attachments") or []:
         path = FILES_DIR / a["file"]
         if not path.exists():
             continue
         if a["type"].startswith("image/"):
-            b64 = base64.b64encode(path.read_bytes()).decode()
-            parts.append({"type": "image_url", "image_url": {"url": f"data:{a['type']};base64,{b64}"}})
+            url = f"data:{a['type']};base64,{base64.b64encode(path.read_bytes()).decode()}"
+            images.append({"type": "image_url", "image_url": {"url": url}})
         else:
-            try:
-                extra.append(f"\n\n[文件 {a['name']}]\n```\n{path.read_text(errors='replace')[:40000]}\n```")
-            except Exception:  # noqa: BLE001
-                continue
-    text = (m["content"] or "") + "".join(extra)
-    if parts:
-        parts.append({"type": "text", "text": text or "（看图）"})
-        return {"role": m["role"], "content": parts}
-    return {"role": m["role"], "content": text}
-
-
-def _trim_old_tool_results(messages: list[dict]) -> None:
-    """只保留最近几条工具结果的全文，更早的裁短，免得十几轮下来上下文爆掉。"""
-    idx = [i for i, m in enumerate(messages) if m.get("role") == "tool"]
-    for i in idx[:-KEEP_FULL_TOOL_RESULTS]:
-        c = messages[i]["content"]
-        if len(c) > TRIMMED_TOOL_CHARS:
-            messages[i]["content"] = c[:TRIMMED_TOOL_CHARS] + "\n[…早先的结果已裁短，需要可再读一次]"
+            text += f"\n\n[文件 {a['name']}]\n```\n{path.read_text(errors='replace')[:40000]}\n```"
+    return {"role": m["role"], "content": [*images, {"type": "text", "text": text or "（看图）"}] if images else text}
 
 
 async def _stream_reply(cid: str, model: str, thinking: bool, web: bool):
     """带全部历史问 oMLX，模型要用工具就执行再问，流式转发，结束（或被打断）时存回复。"""
-    messages = [{"role": "system", "content": _system_prompt(web)}]
-    messages += [_message_for_model(m) for m in store.messages(cid)]
-
-    def sse(obj):
-        return f"data: {json.dumps(obj, ensure_ascii=False)}\n\n"
-
-    t0 = time.time()
-    first = None
+    messages = [{"role": "system", "content": _system_prompt(web)}, *map(_message_for_model, store.messages(cid))]
+    t0, first, usage, stopped, saved = time.time(), None, {}, False, False
     content, reasoning, steps = [], [], []
-    usage = None
-    rounds = 0
-    saved = False
-    stopped = False
     _stop_flags.discard(cid)
 
-    def save(stopped=False):
+    def sse(**event):
+        return f"data: {json.dumps(event, ensure_ascii=False)}\n\n"
+
+    def stop_asked():  # 用户点了停止：退出流（到 oMLX 的连接随之关掉，它那边也会停）
+        nonlocal stopped
+        stopped = stopped or cid in _stop_flags
+        _stop_flags.discard(cid)
+        return stopped
+
+    def save(stopped):
         nonlocal saved
-        if saved:
-            return
+        if saved or not content:  # 一个字都没出来就停了，不留空消息
+            return None
         saved = True
-        if not content:
-            return  # 一个字都没出来就停了，不留空消息
-        total = time.time() - t0
-        n = (usage or {}).get("completion_tokens")
-        stats = {"model": model, "tokens": n, "prompt_tokens": (usage or {}).get("prompt_tokens"),
+        total, n = time.time() - t0, usage.get("completion_tokens")
+        stats = {"model": model, "tokens": n, "prompt_tokens": usage.get("prompt_tokens"),
                  "ttft": round(first, 2) if first is not None else None, "seconds": round(total, 2),
                  "tps": round(n / (total - (first or 0)), 1) if n and total > (first or 0) else None,
                  "steps": steps, "stopped": stopped}
@@ -370,91 +354,73 @@ async def _stream_reply(cid: str, model: str, thinking: bool, web: bool):
         return stats
 
     try:
-        while True:
-            payload = {"model": model, "messages": messages,
-                       "chat_template_kwargs": {"enable_thinking": thinking}}
-            if web:
+        for rounds in range(MAX_TOOL_ROUNDS + 1):
+            payload = {"model": model, "messages": messages, "chat_template_kwargs": {"enable_thinking": thinking}}
+            if web and rounds < MAX_TOOL_ROUNDS:  # 最后一轮不给工具，逼它用已经读到的内容作答
                 payload["tools"] = tools.TOOLS
-            calls_acc: dict[int, dict] = {}
-            round_text = []
+            wanted: dict[int, dict] = {}
+            start = len(content)
             async for chunk in omlx.chat_stream(payload):
-                if cid in _stop_flags:
-                    # 用户点了停止：退出流（上下文退出会关掉到 oMLX 的连接，它那边也会停）
-                    stopped = True
-                    _stop_flags.discard(cid)
+                if stop_asked():
                     break
-                if chunk.get("usage"):
-                    usage = chunk["usage"]
-                for ch in chunk.get("choices") or []:
-                    d = ch.get("delta") or {}
-                    if d.get("reasoning_content"):
-                        if first is None:
-                            first = time.time() - t0
-                        reasoning.append(d["reasoning_content"])
-                        yield sse({"t": "r", "d": d["reasoning_content"]})
-                    if d.get("content"):
-                        if first is None:
-                            first = time.time() - t0
-                        content.append(d["content"])
-                        round_text.append(d["content"])
-                        yield sse({"t": "c", "d": d["content"]})
-                    for tc in d.get("tool_calls") or []:
-                        slot = calls_acc.setdefault(tc.get("index", 0), {"id": None, "name": "", "args": ""})
-                        if tc.get("id"):
-                            slot["id"] = tc["id"]
+                usage = chunk.get("usage") or usage
+                for delta in [c.get("delta") or {} for c in chunk.get("choices") or []]:
+                    for key, kind, parts in (("reasoning_content", "r", reasoning), ("content", "c", content)):
+                        if delta.get(key):
+                            first = first if first is not None else time.time() - t0
+                            parts.append(delta[key])
+                            yield sse(t=kind, d=delta[key])
+                    for tc in delta.get("tool_calls") or []:
+                        call = wanted.setdefault(tc.get("index", 0), {"id": None, "name": "", "args": ""})
                         fn = tc.get("function") or {}
-                        if fn.get("name"):
-                            slot["name"] = fn["name"]
-                        if fn.get("arguments"):
-                            slot["args"] += fn["arguments"]
-            if stopped or not calls_acc or rounds >= MAX_TOOL_ROUNDS:
+                        call.update(id=tc.get("id") or call["id"], name=fn.get("name") or call["name"],
+                                    args=call["args"] + (fn.get("arguments") or ""))
+            if stopped or not wanted:
                 break
-            rounds += 1
-            tool_calls = []
-            for i, c in sorted(calls_acc.items()):
+            todo = [wanted[k] for k in sorted(wanted)]
+            for i, c in enumerate(todo):
                 c["id"] = c["id"] or f"call_{rounds}_{i}"
-                tool_calls.append({"id": c["id"], "type": "function",
-                                   "function": {"name": c["name"], "arguments": c["args"] or "{}"}})
-            messages.append({"role": "assistant", "content": "".join(round_text) or None, "tool_calls": tool_calls})
-            for c in [calls_acc[k] for k in sorted(calls_acc)]:
+            messages.append({"role": "assistant", "content": "".join(content[start:]) or None, "tool_calls": [
+                {"id": c["id"], "type": "function", "function": {"name": c["name"], "arguments": c["args"] or "{}"}} for c in todo]})
+            for c in todo:
                 try:
-                    args = json.loads(c["args"]) if c["args"] else {}
+                    args = json.loads(c["args"] or "{}")
                 except json.JSONDecodeError:
                     args = {}
+                args = args if isinstance(args, dict) else {}
                 desc = tools.describe(c["name"], args)
                 steps.append(desc)
-                yield sse({"t": "tool", "d": desc})
-                result = await tools.run_tool(c["name"], args)
-                yield sse({"t": "tool_done", "d": desc, "n": len(result)})
+                yield sse(t="tool", d=desc)
+                result = "已停止" if stop_asked() else await tools.run_tool(c["name"], args)
+                yield sse(t="tool_done", d=desc)
                 messages.append({"role": "tool", "tool_call_id": c["id"], "name": c["name"], "content": result})
-            _trim_old_tool_results(messages)
+            if stopped:
+                break
+            # 只保留最近几条工具结果的全文，更早的裁短，免得十几轮下来上下文爆掉
+            for m in [m for m in messages if m["role"] == "tool"][:-KEEP_FULL_TOOL_RESULTS]:
+                if len(m["content"]) > TRIMMED_TOOL_CHARS:
+                    m["content"] = m["content"][:TRIMMED_TOOL_CHARS] + "\n[…早先的结果已裁短，需要可再读一次]"
     except (asyncio.CancelledError, GeneratorExit):
-        # 用户点了停止（浏览器断开），把已经生成的部分存下来
-        save(stopped=True)
+        save(True)  # 浏览器断开了，把已经生成的部分存下来
         raise
     except Exception as e:  # noqa: BLE001
-        yield sse({"t": "error", "d": str(e)})
-        if not content:
-            return
-    stats = save(stopped=stopped)
-    yield sse({"t": "done", "stats": stats})
-    asyncio.create_task(_auto_title(cid, model))
+        yield sse(t="error", d=str(e))
+    if content:
+        yield sse(t="done", stats=save(stopped))
+        task = asyncio.create_task(_auto_title(cid, model))
+        _background.add(task)
+        task.add_done_callback(_background.discard)
 
 
-async def _auto_title(cid: str, model: str, force: bool = False):
+async def _auto_title(cid: str, model: str):
     """第一轮聊完，让模型起个短标题（像 Claude 那样），而不是把第一句原样当标题。"""
     conv = store.get_conversation(cid)
-    if not conv:
-        return
-    msgs = conv["messages"]
+    msgs = conv["messages"] if conv else []
     first_user = next((m for m in msgs if m["role"] == "user"), None)
-    if not first_user:
+    if not first_user or sum(m["role"] == "assistant" for m in msgs) != 1:
         return
-    if not force:
-        if sum(1 for m in msgs if m["role"] == "assistant") != 1:
-            return
-        if conv["title"] != (first_user["content"].strip().replace("\n", " ")[:30] or "新对话"):
-            return  # 用户自己改过名，别动
+    if conv["title"] != (first_user["content"].strip().replace("\n", " ")[:30] or "新对话"):
+        return  # 用户自己改过名，别动
     excerpt = "\n".join(f"{'用户' if m['role'] == 'user' else '助手'}：{(m['content'] or '')[:400]}" for m in msgs[:2])
     try:
         t = await omlx.chat_once(model, [
@@ -467,46 +433,6 @@ async def _auto_title(cid: str, model: str, force: bool = False):
         store.update_conversation(cid, title=t)
 
 
-def _streaming(gen):
-    return StreamingResponse(gen, media_type="text/event-stream",
-                             headers={"Cache-Control": "no-cache", "X-Accel-Buffering": "no"})
-
-
-@app.post("/api/conversations/{cid}/chat")
-async def chat(cid: str, body: ChatIn):
-    if not store.get_conversation(cid):
-        raise HTTPException(404, "没有这个对话")
-    store.add_message(cid, "user", body.content, attachments=body.attachments or None)
-    store.set_model(cid, body.model)
-    return _streaming(_stream_reply(cid, body.model, body.thinking, body.web))
-
-
-@app.post("/api/conversations/{cid}/stop")
-async def stop(cid: str):
-    _stop_flags.add(cid)
-    return {"ok": True}
-
-
-@app.post("/api/conversations/{cid}/regenerate")
-async def regenerate(cid: str, body: RegenIn):
-    """删掉末尾的模型回复，用同一条用户消息再答一次。"""
-    if not store.get_conversation(cid):
-        raise HTTPException(404, "没有这个对话")
-    store.drop_trailing_assistant(cid)
-    msgs = store.messages(cid)
-    if not msgs or msgs[-1]["role"] != "user":
-        raise HTTPException(400, "没有可以重答的消息")
-    store.set_model(cid, body.model)
-    return _streaming(_stream_reply(cid, body.model, body.thinking, body.web))
-
-
-@app.delete("/api/conversations/{cid}/messages/{mid}")
-async def delete_from(cid: str, mid: int):
-    """删掉这条及之后的消息（编辑用：前端随后把改过的内容当新消息发）。"""
-    n = store.truncate_from(cid, mid)
-    return {"deleted": n}
-
-
 # ---- 附件 ----
 @app.post("/api/upload")
 async def upload(file: UploadFile):
@@ -514,7 +440,7 @@ async def upload(file: UploadFile):
     if len(data) > 25 * 1024 * 1024:
         raise HTTPException(413, "文件太大（25MB 以内）")
     ctype = file.content_type or mimetypes.guess_type(file.filename or "")[0] or "application/octet-stream"
-    ext = os.path.splitext(file.filename or "")[1].lower()
+    ext = Path(file.filename or "").suffix.lower()
     if not ctype.startswith("image/") and ext not in TEXT_EXT:
         raise HTTPException(415, "只支持图片和文本类文件（PDF 暂不支持）")
     FILES_DIR.mkdir(parents=True, exist_ok=True)
@@ -525,94 +451,32 @@ async def upload(file: UploadFile):
 
 @app.get("/api/files/{name}")
 async def get_file(name: str):
-    if "/" in name or ".." in name:
-        raise HTTPException(400)
-    p = FILES_DIR / name
-    if not p.exists():
+    if "/" in name or ".." in name or not (FILES_DIR / name).is_file():
         raise HTTPException(404)
-    return FileResponse(p)
+    return FileResponse(FILES_DIR / name, headers=SANDBOX)  # 上传的 html / svg 里的脚本不许在本站的身份下跑
 
 
-# ---- 模型：网页里下载 / 删除 ----
-class PullIn(BaseModel):
-    repo: str
-    name: str | None = None
+# ---- 内置浏览器 ----
+_VIEW_INJECT = """<base href="%s"><style>html{scroll-behavior:auto}</style>
+<script>
+// 内置浏览器：点链接告诉外面那层，由它经代理重新打开，否则会撞上网站的禁止嵌入
+document.addEventListener('click',function(e){var a=e.target.closest&&e.target.closest('a[href]');if(!a)return;
+  var u=a.href;if(!/^https?:/.test(u))return;e.preventDefault();parent.postMessage({homellm:'nav',url:u},'*');},true);
+</script>"""
 
 
-@app.post("/api/models/pull")
-async def api_pull(body: PullIn):
+@app.get("/api/view")
+async def api_view(url: str):
+    """代为抓取网页，去掉"禁止嵌入"的头，补上 <base>，让它能在 iframe 里显示。
+    返回的页面带 sandbox：它的脚本拿不到本站的 cookie，也调不了本站的接口。"""
     try:
-        job = mdl.start_pull(body.repo, body.name)
-    except mdl.ModelError as e:
-        raise HTTPException(400, str(e))
-    return job
-
-
-@app.get("/api/models/search")
-async def api_search(q: str):
-    if not q.strip():
-        return []
-    try:
-        return await asyncio.to_thread(mdl.search_hub, q)
-    except Exception as e:  # noqa: BLE001
-        raise HTTPException(502, f"搜索失败：{e}")
-
-
-@app.get("/api/models/recommend")
-async def api_recommend():
-    try:
-        return await asyncio.to_thread(mdl.recommend)
-    except Exception as e:  # noqa: BLE001
-        raise HTTPException(502, f"拉推荐失败：{e}")
-
-
-@app.get("/api/models/pull")
-async def api_pull_status():
-    return mdl.pull_status()
-
-
-@app.delete("/api/models/{model_id}")
-async def api_rm(model_id: str):
-    try:
-        r = await mdl.rm(model_id)
-        await mdl.rescan()
-    except mdl.ModelError as e:
-        raise HTTPException(400, str(e))
-    return r
-
-
-# ---- oMLX 重启 / 访问范围 ----
-@app.post("/api/omlx/restart")
-async def api_omlx_restart():
-    uid = os.getuid()
-    r = subprocess.run(["launchctl", "kickstart", "-k", f"gui/{uid}/sh.brew.omlx"], capture_output=True, text=True)
-    if r.returncode != 0:
-        r = subprocess.run(["brew", "services", "restart", "jundot/omlx/omlx"], capture_output=True, text=True)
-        if r.returncode != 0:
-            raise HTTPException(500, (r.stderr or r.stdout).strip()[:300])
-    for _ in range(60):
-        await asyncio.sleep(1)
-        try:
-            await omlx.status()
-            return {"ok": True}
-        except Exception:  # noqa: BLE001
-            continue
-    raise HTTPException(504, "重启后 60 秒内没起来，看 ~/.omlx/logs/server.log")
-
-
-class LanIn(BaseModel):
-    lan: bool
-
-
-@app.get("/api/config")
-async def api_config():
-    c = load_config()
-    return {"lan": c.get("lan", True)}
-
-
-@app.post("/api/config")
-async def api_config_set(body: LanIn):
-    c = load_config()
-    c["lan"] = body.lan
-    save_config(c)
-    return {"lan": body.lan}
+        r = await tools.get_public(url)
+    except (httpx.HTTPError, RuntimeError, OSError) as e:
+        return HTMLResponse(PAGE % f"打不开：{html.escape(str(e))}", 502, headers=SANDBOX)
+    if "html" not in r.headers.get("content-type", ""):
+        return RedirectResponse(str(r.url))
+    page = re.sub(r"<meta[^>]+http-equiv=[\"']?content-security-policy[^>]*>", "", r.text, flags=re.I)
+    inject = _VIEW_INJECT % html.escape(str(r.url))
+    head = re.search(r"<head[^>]*>", page, flags=re.I)
+    cut = head.end() if head else 0
+    return HTMLResponse(page[:cut] + inject + page[cut:], headers={**SANDBOX, "Cache-Control": "no-store"})

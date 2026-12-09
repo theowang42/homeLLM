@@ -64,6 +64,7 @@ src/homellm/
   store.py    聊天记录 sqlite
   sysinfo.py  内存
   web/index.html  单文件前端
+  web/login.html  登录页
 ```
 
 ## 隐私

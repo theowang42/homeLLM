@@ -3,6 +3,7 @@ import hashlib
 import hmac
 import os
 import secrets
+import time
 from pathlib import Path
 
 from .store import HOME
@@ -10,18 +11,18 @@ from .store import HOME
 PASSWORD_PATH = HOME / "password"
 SECRET_PATH = HOME / "secret"
 COOKIE = "homellm"
+_fails: dict[str, list[float]] = {}
+
+
+def _write(path: Path, value: str) -> str:
+    path.parent.mkdir(parents=True, exist_ok=True)
+    path.write_text(value + "\n")
+    os.chmod(path, 0o600)
+    return value
 
 
 def _read_or_create(path: Path, make) -> str:
-    if path.exists():
-        v = path.read_text().strip()
-        if v:
-            return v
-    path.parent.mkdir(parents=True, exist_ok=True)
-    v = make()
-    path.write_text(v + "\n")
-    os.chmod(path, 0o600)
-    return v
+    return (path.read_text().strip() if path.exists() else "") or _write(path, make())
 
 
 def password() -> str:
@@ -29,25 +30,28 @@ def password() -> str:
 
 
 def set_password(new: str) -> None:
-    new = new.strip()
-    if len(new) < 6:
+    if len(new.strip()) < 6:
         raise ValueError("密码至少 6 位")
-    PASSWORD_PATH.parent.mkdir(parents=True, exist_ok=True)
-    PASSWORD_PATH.write_text(new + "\n")
-    os.chmod(PASSWORD_PATH, 0o600)
-
-
-def _secret() -> str:
-    return _read_or_create(SECRET_PATH, lambda: secrets.token_hex(32))
+    _write(PASSWORD_PATH, new.strip())
 
 
 def token() -> str:
-    return hmac.new(_secret().encode(), password().encode(), hashlib.sha256).hexdigest()
+    secret = _read_or_create(SECRET_PATH, lambda: secrets.token_hex(32))
+    return hmac.new(secret.encode(), password().encode(), hashlib.sha256).hexdigest()
 
 
 def check(cookie: str | None) -> bool:
-    return bool(cookie) and hmac.compare_digest(cookie, token())
+    return bool(cookie) and hmac.compare_digest(cookie.encode(), token().encode())
 
 
-def verify(pw: str) -> bool:
-    return hmac.compare_digest(pw.strip(), password())
+def locked(ip: str) -> bool:
+    """同一个地址一分钟内输错 5 次，就先不让试了。"""
+    _fails[ip] = [t for t in _fails.get(ip, []) if time.time() - t < 60]
+    return len(_fails[ip]) >= 5
+
+
+def verify(pw: str, ip: str = "") -> bool:
+    ok = hmac.compare_digest(pw.strip().encode(), password().encode())
+    if not ok:
+        _fails.setdefault(ip, []).append(time.time())
+    return ok

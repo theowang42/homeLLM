@@ -49,3 +49,13 @@ def test_locate_prefers_phrase_and_caps_output():
     assert "出现 1 次" in r and len(r) < 3000
     r = tools._locate(text, "没有的词 version")
     assert len(r) <= tools.MAX_PAGE_CHARS + 400
+
+
+def test_get_public_refuses_local_addresses():
+    import asyncio
+    import pytest
+    from homellm import tools
+    for url in ("http://127.0.0.1:8000/admin", "http://localhost/", "http://192.168.1.1/", "http://100.87.1.1/", "file:///etc/passwd"):
+        with pytest.raises(RuntimeError):
+            asyncio.run(tools.get_public(url))
+    assert "读取失败" in asyncio.run(tools.fetch_page("http://10.0.0.1/"))

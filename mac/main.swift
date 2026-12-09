@@ -35,7 +35,7 @@ final class AppDelegate: NSObject, NSApplicationDelegate, WKNavigationDelegate, 
         load()
     }
 
-    func load() { web.load(URLRequest(url: APP_URL)) }
+    @objc func load() { web.load(URLRequest(url: APP_URL)) }
 
     // 点 Dock 图标时把窗口拉回来
     func applicationShouldHandleReopen(_ sender: NSApplication, hasVisibleWindows flag: Bool) -> Bool {
@@ -79,41 +79,29 @@ final class AppDelegate: NSObject, NSApplicationDelegate, WKNavigationDelegate, 
         p.begin { completionHandler($0 == .OK ? p.urls : nil) }
     }
 
-    @objc func reload() { load() }
-
     func buildMenu() {
+        // 每个菜单：标题 + [(文字, 动作, 快捷键)]；文字为空是分隔线
+        let menus: [(String, [(String, Selector?, String)])] = [
+            ("homeLLM", [("关于 homeLLM", #selector(NSApplication.orderFrontStandardAboutPanel(_:)), ""), ("", nil, ""),
+                         ("隐藏 homeLLM", #selector(NSApplication.hide(_:)), "h"), ("", nil, ""),
+                         ("退出 homeLLM", #selector(NSApplication.terminate(_:)), "q")]),
+            ("编辑", [("撤销", Selector(("undo:")), "z"), ("重做", Selector(("redo:")), "Z"), ("", nil, ""),
+                     ("剪切", #selector(NSText.cut(_:)), "x"), ("拷贝", #selector(NSText.copy(_:)), "c"),
+                     ("粘贴", #selector(NSText.paste(_:)), "v"), ("全选", #selector(NSText.selectAll(_:)), "a")]),
+            ("显示", [("重新载入", #selector(load), "r"), ("进入全屏", #selector(NSWindow.toggleFullScreen(_:)), "f")]),
+            ("窗口", [("最小化", #selector(NSWindow.performMiniaturize(_:)), "m"), ("关闭", #selector(NSWindow.performClose(_:)), "w")]),
+        ]
         let main = NSMenu()
-        let appItem = NSMenuItem(); main.addItem(appItem)
-        let app = NSMenu()
-        app.addItem(withTitle: "关于 homeLLM", action: #selector(NSApplication.orderFrontStandardAboutPanel(_:)), keyEquivalent: "")
-        app.addItem(.separator())
-        app.addItem(withTitle: "隐藏 homeLLM", action: #selector(NSApplication.hide(_:)), keyEquivalent: "h")
-        app.addItem(.separator())
-        app.addItem(withTitle: "退出 homeLLM", action: #selector(NSApplication.terminate(_:)), keyEquivalent: "q")
-        appItem.submenu = app
-
-        let editItem = NSMenuItem(); main.addItem(editItem)
-        let edit = NSMenu(title: "编辑")
-        edit.addItem(withTitle: "撤销", action: Selector(("undo:")), keyEquivalent: "z")
-        edit.addItem(withTitle: "重做", action: Selector(("redo:")), keyEquivalent: "Z")
-        edit.addItem(.separator())
-        edit.addItem(withTitle: "剪切", action: #selector(NSText.cut(_:)), keyEquivalent: "x")
-        edit.addItem(withTitle: "拷贝", action: #selector(NSText.copy(_:)), keyEquivalent: "c")
-        edit.addItem(withTitle: "粘贴", action: #selector(NSText.paste(_:)), keyEquivalent: "v")
-        edit.addItem(withTitle: "全选", action: #selector(NSText.selectAll(_:)), keyEquivalent: "a")
-        editItem.submenu = edit
-
-        let viewItem = NSMenuItem(); main.addItem(viewItem)
-        let view = NSMenu(title: "显示")
-        view.addItem(withTitle: "重新载入", action: #selector(reload), keyEquivalent: "r")
-        view.addItem(withTitle: "进入全屏", action: #selector(NSWindow.toggleFullScreen(_:)), keyEquivalent: "f").keyEquivalentModifierMask = [.command, .control]
-        viewItem.submenu = view
-
-        let winItem = NSMenuItem(); main.addItem(winItem)
-        let win = NSMenu(title: "窗口")
-        win.addItem(withTitle: "最小化", action: #selector(NSWindow.performMiniaturize(_:)), keyEquivalent: "m")
-        win.addItem(withTitle: "关闭", action: #selector(NSWindow.performClose(_:)), keyEquivalent: "w")
-        winItem.submenu = win
+        for (title, items) in menus {
+            let menu = NSMenu(title: title), holder = NSMenuItem()
+            for (text, action, key) in items {
+                if text.isEmpty { menu.addItem(.separator()); continue }
+                let item = menu.addItem(withTitle: text, action: action, keyEquivalent: key)
+                if text == "进入全屏" { item.keyEquivalentModifierMask = [.command, .control] }
+            }
+            holder.submenu = menu
+            main.addItem(holder)
+        }
         NSApp.mainMenu = main
     }
 }
