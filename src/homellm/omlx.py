@@ -40,10 +40,22 @@ async def status() -> dict:
 
 async def models() -> list[dict]:
     data = await _call("/v1/models/status", timeout=10)
-    return [{"id": m["id"], "loaded": bool(m.get("loaded")), "loading": bool(m.get("is_loading")),
-             "size": m.get("actual_size") or m.get("estimated_size") or 0,
-             "last_access": m.get("last_access"), "context": m.get("max_context_window")}
-            for m in data.get("models", [])]
+    per_gb = data.get("load_seconds_per_gb_estimate") or 0.7   # oMLX 自己量出来的加载速度
+    out = []
+    for m in data.get("models", []):
+        size = m.get("actual_size") or m.get("estimated_size") or 0
+        out.append({"id": m["id"], "loaded": bool(m.get("loaded")), "loading": bool(m.get("is_loading")), "size": size,
+                    "loading_since": m.get("loading_started_at"), "load_seconds": round(per_gb * size / 1073741824),
+                    "last_access": m.get("last_access"), "context": m.get("max_context_window")})
+    return out
+
+
+def idle_timeout() -> int | None:
+    """模型闲置多少秒后 oMLX 自动把它卸掉；没设就是 None（不卸）。"""
+    try:
+        return json.loads((OMLX_HOME / "settings.json").read_text()).get("idle_timeout", {}).get("idle_timeout_seconds") or None
+    except Exception:  # noqa: BLE001
+        return None
 
 
 async def tokenize(model: str, messages: list[dict]) -> tuple[int, int]:

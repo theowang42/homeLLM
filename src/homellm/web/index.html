@@ -43,7 +43,7 @@ h1,h2,h3,b,strong{font-weight:600}
 .tag{display:inline-flex;align-items:center;gap:6px;height:28px;padding:0 12px;border-radius:var(--pill);background:var(--fill);color:var(--fg2);white-space:nowrap}
 .tag.ok{background:var(--green-soft);color:var(--green)}.tag.bad{background:var(--red-soft);color:var(--red)}
 .tag::before,.dot{content:'';display:inline-block;width:8px;height:8px;border-radius:50%;background:currentColor;flex:none}
-.dot{background:#c4c4c4;margin-right:8px}.dot.ok{background:var(--green)}
+.dot{background:#c4c4c4;margin-right:8px}.dot.ok{background:var(--green)}.dot.busy{background:var(--blue)}
 .field{flex:1;min-width:0;height:36px;padding:0 14px;border:0;border-radius:var(--pill);background:var(--fill);outline:0}
 .field:focus{box-shadow:0 0 0 2px var(--blue)}
 .empty,.hint,.sect,.msec{color:var(--fg2)}
@@ -196,9 +196,13 @@ body.inapp .side h1{display:none}
 .row.two{grid-template-columns:1fr auto;min-height:40px}
 .sq{display:inline-block;width:10px;height:10px;border-radius:3px;margin-right:10px}
 .card a{color:var(--blue);text-decoration:none}
-.mdl{padding:10px 0;border-top:1px solid var(--line)}
+.mdl{padding:12px 0;border-top:1px solid var(--line)}
 .mdl:first-child{border-top:0;padding-top:0}
-.mdl .s{color:var(--fg2);margin-top:2px}
+.mdl .top{display:flex;align-items:center;gap:8px}
+.mdl .id{flex:1;font-weight:600}
+.mdl .s,.mi .sub{color:var(--fg2);margin-top:4px}
+.mdl .s b,.mi .sub b{color:var(--green)}
+.left{height:4px;margin:10px 0 0}.left i{background:var(--green)}
 .sw{display:inline-block;width:40px;height:24px;border-radius:12px;background:#cfcfcf;position:relative;transition:background .12s;cursor:pointer}
 .sw::after{content:'';position:absolute;top:2px;left:2px;width:20px;height:20px;border-radius:50%;background:#fff;transition:left .12s}
 .sw.on{background:var(--green)}.sw.on::after{left:18px}
@@ -214,7 +218,7 @@ body.inapp .side h1{display:none}
 .mi .top,.mr{display:flex;align-items:center;gap:12px}
 .mi .name,.mr .n{flex:1;min-width:0;overflow-wrap:break-word}
 .mi .name,.mr b{font-weight:600}
-.mi .sub,.mr .d,.mr .au{color:var(--fg2)}
+.mr .d,.mr .au{color:var(--fg2)}
 .mi .ops{display:flex;gap:8px;margin-top:14px}
 .mi .ib{margin:-6px -10px -6px 0}
 .mr .au{display:block}
@@ -285,6 +289,8 @@ body.bhas .bempty{display:none}
       </main>
 
       <aside class="panel">
+        <div class="card open" data-card="models"><div class="h"><span class="chev"></span>模型<span class="sum" id="mdlSum"></span></div>
+          <div class="body"><div id="models"></div><div class="row two"><span class="hint" id="idleNote"></span><a href="#" id="toModels">下载和删除</a></div></div></div>
         <div class="card" data-card="svc"><div class="h"><span class="chev"></span>服务<span class="sum" id="svc">…</span></div>
           <div class="body">
             <div class="row two"><span>版本</span><span class="v" id="ver">—</span></div>
@@ -296,8 +302,6 @@ body.bhas .bempty{display:none}
           </div></div>
         <div class="card open" data-card="ctx"><div class="h"><span class="chev"></span>上下文<span class="sum" id="ctxSum">—</span></div><div class="body" id="ctxBody"></div></div>
         <div class="card open" data-card="mem"><div class="h"><span class="chev"></span>内存<span class="sum" id="memSum">—</span></div><div class="body" id="memBody"></div></div>
-        <div class="card" data-card="mdl"><div class="h"><span class="chev"></span>模型<span class="sum" id="mdlSum"></span></div>
-          <div class="body"><div id="models"></div><div class="row two"><span></span><a href="#" id="toModels">管理模型</a></div></div></div>
         <div class="card" data-card="calls"><div class="h"><span class="chev"></span>最近调用<span class="sum" id="callsSum"></span></div><div class="body" id="calls"></div></div>
       </aside>
 
@@ -345,7 +349,7 @@ const hm=t=>t.slice(11,16);
 const mobile=()=>matchMedia('(max-width:900px)').matches;
 const keep={get(k,d){try{return JSON.parse(localStorage.getItem('homellm.'+k))??d}catch(_){return d}},set(k,v){try{localStorage.setItem('homellm.'+k,JSON.stringify(v))}catch(_){}}};
 const icon=d=>`<svg class="icon" viewBox="0 0 24 24">${d}</svg>`;
-const I={send:icon('<path d="M12 19V5M5 12l7-7 7 7"/>'),stop:icon('<rect x="6" y="6" width="12" height="12" rx="2"/>'),step:icon('<circle cx="11" cy="11" r="7"/><path d="M20 20l-3.5-3.5"/>'),
+const I={send:icon('<path d="M12 19V5M5 12l7-7 7 7"/>'),stop:icon('<rect x="6" y="6" width="12" height="12" rx="2"/>'),step:icon('<circle cx="11" cy="11" r="7"/><path d="M20 20l-3.5-3.5"/>'),cube:icon('<path d="M12 3l8 4.5v9L12 21l-8-4.5v-9L12 3zM4 7.5l8 4.5 8-4.5M12 12v9"/>'),
   copy:icon('<rect x="9" y="9" width="11" height="11" rx="2"/><path d="M5 15V5a1 1 0 0 1 1-1h10"/>'),redo:icon('<path d="M20 11a8 8 0 1 0 2 5.3M20 4v7h-7"/>'),edit:icon('<path d="M12 20h9M16.5 3.5a2.1 2.1 0 0 1 3 3L7 19l-4 1 1-4Z"/>')};
 let toastTimer;
 function toast(msg){$('.toast')?.remove();document.body.insertAdjacentHTML('beforeend',`<div class="toast">${esc(msg)}</div>`);clearTimeout(toastTimer);toastTimer=setTimeout(()=>$('.toast')?.remove(),4500);}
@@ -398,7 +402,17 @@ const cards=keep.get('cards',{});$$('.card').forEach(c=>{if(c.dataset.card in ca
 $$('.card .h').forEach(h=>h.onclick=()=>{h.parentElement.classList.toggle('open');keep.set('cards',Object.fromEntries($$('.card').map(c=>[c.dataset.card,c.classList.contains('open')])));});
 
 /* ---- 状态面板 ---- */
-const where=x=>`<span class="dot ${x.loaded?'ok':''}"></span>${x.loading?'加载中':x.loaded?'在内存':'在硬盘'}`;
+const where=x=>`<span class="dot ${x.loading?'busy':x.loaded?'ok':''}"></span>${x.loading?'加载中':x.loaded?'在内存':'在硬盘'}`;
+// 模型现在在哪、接下来会怎样。clock = 服务器时间 − 本机时间；idleAfter = 闲置多少秒自动卸载
+let clock=0, idleAfter=null, up=true;
+const secs=n=>n<90?Math.max(1,Math.round(n))+' 秒':Math.round(n/60)+' 分钟';
+const left=x=>idleAfter&&x.loaded?Math.max(0,idleAfter-(x.last_access?Date.now()/1000+clock-x.last_access:0)):null;
+function stateLine(x){const l=left(x);
+  if(x.loading)return `<span class="dot busy"></span>正在加载进内存${x.loading_since?'，已经 '+secs(Date.now()/1000+clock-x.loading_since):''}`;
+  if(!x.loaded)return `<span class="dot"></span>在硬盘 · ${gb(x.size)} · 加载约 ${secs(x.load_seconds||15)}`;
+  return `<span class="dot ok"></span><b>在内存</b> · ${gb(x.size)} · ${l===null?'不会自动卸载':l?secs(l)+'后卸载':'马上卸载'}`;}
+// 在内存的模型下面一条会慢慢变短的线：离自动卸载还剩多少
+const leftBar=x=>left(x)===null?'':`<div class="bar left"><i style="width:${left(x)/idleAfter*100}%"></i></div>`;
 // 一张"占用"卡片：大数字 + 分段条 + 每段一行。parts = [名字, 颜色, 数值]，最后补一行剩余
 function usage(id,total,parts,restName,fmt){
   const used=parts.reduce((a,p)=>a+p[2],0), share=v=>v/total*100, pct=v=>(v&&share(v)<.05?'<0.1':share(v)<1&&v?share(v).toFixed(1):Math.round(share(v)))+'%';
@@ -414,14 +428,14 @@ async function refresh(){
   usage('#mem',s.memory.total,[['模型','var(--blue)',inModels],['其他程序和系统','#b4b4b4',Math.max(0,s.memory.used-inModels)]],'可用',gb);
   $('#svc').innerHTML=o?`<span class="tag ok">${o.active_requests?'生成中':'运行 '+ago(o.uptime)}</span>`:'<span class="tag bad">oMLX 离线</span>';
   $('#ver').textContent=o?'oMLX '+o.version:'—';$('#reqs').textContent=o?o.total_requests:'—';$('#avg').textContent=o?Math.round(o.avg_tps||0)+' tok/s':'—';
-  models=s.models;
-  const loaded=models.filter(x=>x.loaded);
-  $('#mdlSum').textContent=loaded.length+' / '+models.length+' 在内存';
-  $('#models').innerHTML=models.map(x=>`<div class="mdl"><div class="id" title="${esc(x.id)}">${esc(x.id)}</div><div class="s">${where(x)} · ${gb(x.size)}</div></div>`).join('')||'<div class="empty">还没有模型</div>';
+  models=s.models;clock=s.now-Date.now()/1000;idleAfter=s.idle_timeout;up=!!o;
+  const loaded=models.filter(x=>x.loaded), loading=models.find(x=>x.loading);
+  $('#mdlSum').innerHTML=loading?'<span class="tag">加载中</span>':loaded.length?`<span class="tag ok">${loaded.length} 个在内存</span>`:models.length?'都在硬盘':'';
+  $('#idleNote').textContent=idleAfter?`${secs(idleAfter)}没人用就自动卸载`:'';
+  if(loading)setTimeout(refresh,1000); // 加载时一秒看一次
+  $('#models').innerHTML=models.map(x=>`<div class="mdl" data-id="${esc(x.id)}"><div class="top"><div class="id" title="${esc(x.id)}">${esc(x.id)}</div><button class="btn" data-act="${x.loaded?'unload':'load'}" ${x.loading?'disabled':''}>${x.loaded?'卸载':x.loading?'加载中':'加载'}</button></div><div class="s">${stateLine(x)}</div>${leftBar(x)}</div>`).join('')||'<div class="empty">还没有模型</div>';
   if(B.contains('mm'))renderMList();
   if(models.some(x=>x.id===model))renderPicker();else if(models.length||model)setModel((loaded[0]||models[0]||{id:''}).id);
-  $('#helloSub').textContent=!o?'oMLX 没在运行':!models.length?'还没有模型，点右上角的方块下载一个':loaded.length?'模型在内存，立刻就能答':'模型在硬盘，第一句要等十几秒加载';
-  $('#helloSub').className='tag '+(!o?'bad':loaded.length?'ok':'');
   $('#callsSum').textContent=s.calls.length?Math.round(s.calls[0].tps)+' tok/s · '+hm(s.calls[0].time):'无';
   $('#calls').innerHTML=s.calls.map(c=>`<div class="call"><span>${hm(c.time)}</span><span class="c" title="${esc(c.model)}">${esc(c.model)}</span><span class="v">${Math.round(c.tps)} tok/s</span></div>`).join('')||'<div class="empty">还没有调用</div>';
 }
@@ -442,7 +456,9 @@ $('#lanSw').onclick=async()=>{const sw=$('#lanSw'),on=!sw.classList.contains('on
 
 /* ---- 模型选择器 ---- */
 function renderPicker(){const m=models.find(x=>x.id===model);
-  $('#pickCur').innerHTML=`<span class="dot ${m&&m.loaded?'ok':''}"></span><span class="nm">${m?esc(m.id):'选择模型'}</span><span class="car"></span>`;}
+  const h=$('#helloSub');h.className='tag '+(!up?'bad':m&&m.loaded?'ok':'');
+  h.textContent=!up?'oMLX 没在运行':!m?'还没有模型，点右上角的方块下载一个':m.loading?'正在加载进内存…':m.loaded?'在内存，立刻就能答':`在硬盘，第一句先加载约 ${secs(m.load_seconds||15)}`;
+  $('#pickCur').innerHTML=`<span class="dot ${m&&m.loading?'busy':m&&m.loaded?'ok':''}"></span><span class="nm">${m?esc(m.id):'选择模型'}</span><span class="car"></span>`;}
 $('#picker').onclick=e=>{const it=e.target.closest('.it'),old=$('.pop');old?.remove();
   if(it)return setModel(it.dataset.id);
   if(e.target.closest('.foot'))return pane('mm');
@@ -453,17 +469,18 @@ $('#picker').onclick=e=>{const it=e.target.closest('.it'),old=$('.pop');old?.rem
 function renderMList(){
   $('#mSum').textContent=models.length?`${models.length} 个 · ${models.filter(x=>x.loaded).length} 个在内存`:'';
   $('#mList').innerHTML=models.map(x=>`<div class="mi" data-id="${esc(x.id)}"><div class="top"><div class="name">${esc(x.id)}</div><button class="ib" data-act="more" title="更多">···</button></div>
-    <div class="sub">${where(x)} · ${gb(x.size)}${x.loaded&&x.last_access?' · 闲置 '+ago(Date.now()/1000-x.last_access):''}${x.context?' · 上下文 '+kf(x.context):''}</div>
+    <div class="sub">${stateLine(x)}${x.context?' · 上下文 '+kf(x.context):''}</div>${leftBar(x)}
     <div class="ops"><button class="btn" data-act="${x.loaded?'unload':'load'}" ${x.loading?'disabled':''}>${x.loaded?'卸载':'加载进内存'}</button><button class="btn" data-act="use">在聊天里用</button></div></div>`).join('')||'<div class="empty">还没有模型，在下面搜一个下载</div>';
 }
 $('#mBody').onclick=async e=>{const b=e.target.closest('button');if(!b)return;
   if(b.dataset.repo){const r=await post('/api/models/pull',{repo:b.dataset.repo});if(!r.ok)toast(await why(r));return pollPull();}
-  const id=b.closest('.mi')?.dataset.id, act=b.dataset.act, url='/api/models/'+encodeURIComponent(id);if(!id)return;
+  const id=b.closest('[data-id]')?.dataset.id, act=b.dataset.act, url='/api/models/'+encodeURIComponent(id);if(!id)return;
   if(act==='use'){setModel(id);return pane(null);}
   if(act==='more'){e.stopPropagation();const r=b.getBoundingClientRect();
     return showMenu(r.right,r.bottom+4,true,[['复制名字','',()=>navigator.clipboard.writeText(id).catch(()=>{})],null,
       ['删除模型','',async()=>{toast('正在删除 '+id+'…');const r=await api(url,{method:'DELETE'});toast(r.ok?id+' 已移到废纸篓':await why(r));refresh();},'确认删除（进废纸篓）']]);}
-  b.disabled=true;b.textContent='…';const r=await api(url+'/'+act,{method:'POST'});if(!r.ok)toast(await why(r));refresh();};
+  b.disabled=true;b.textContent=act==='load'?'加载中':'…';setTimeout(refresh,500);const r=await api(url+'/'+act,{method:'POST'});if(!r.ok)toast(await why(r));refresh();};
+$('#models').onclick=$('#mBody').onclick;
 const hubRows=list=>{const have=new Set(models.map(m=>m.id));return list.map(x=>{const [au,...nm]=x.id.split('/');
   return `<div class="mr"><div class="n"><span class="au">${esc(au)}</span><b>${esc(nm.join('/'))}</b><div class="d">${kf(x.downloads)} 次下载${x.est_gb?' · 约 '+x.est_gb+' GB':''}${x.note?` · <span class="warn">${esc(x.note)}</span>`:''}</div></div>${have.has(x.local_id)?'<span class="hint">已安装</span>':`<button class="btn" data-repo="${esc(x.id)}">下载</button>`}</div>`;}).join('');};
 async function loadReco(){if(loadReco.done)return;loadReco.done=true;$('#mReco').innerHTML='<div class="empty">正在拉推荐…</div>';
@@ -603,7 +620,9 @@ async function stream(kind,extra){
   setBusy(true);
   $('#msgs').insertAdjacentHTML('beforeend','<div class="m-ai"><details class="think" open hidden><summary class="tag">思考中</summary><div class="body"></div></details><div class="steps"></div><div class="c"></div><div class="meta"></div></div>');
   const el=$('#msgs').lastElementChild, q=s=>el.querySelector(s), think=q('.think'), sc=$('#scroll'), cid=cur, t0=Date.now();
-  let n=0, raw='', follow=true, finished=false;scrollEnd();
+  let n=0, raw='', follow=true, finished=false, cold=models.find(x=>x.id===model&&!x.loaded);
+  if(cold){q('.steps').innerHTML=`<div class="step">${I.cube}<span>正在把模型加载进内存，约 ${secs(cold.load_seconds||15)}…</span></div>`;$('#live').textContent='加载模型中…';setTimeout(refresh,800);}
+  scrollEnd();
   const onScroll=()=>follow=sc.scrollHeight-sc.scrollTop-sc.clientHeight<80;sc.addEventListener('scroll',onScroll);
   const fail=msg=>q('.c').insertAdjacentHTML('beforeend',`<p class="err">出错：${esc(msg)}</p>`);
   const on={r:d=>{think.hidden=false;q('.think .body').textContent+=d;q('.think .body').scrollTop=1e9;},
@@ -617,7 +636,9 @@ async function stream(kind,extra){
     else{const rd=resp.body.getReader(),dec=new TextDecoder();let buf='',i;
       for(;;){const {value,done}=await rd.read();if(done)break;buf+=dec.decode(value,{stream:true});
         while((i=buf.indexOf('\n\n'))>=0){const line=buf.slice(0,i).trim();buf=buf.slice(i+2);if(!line.startsWith('data:'))continue;
-          const ev=JSON.parse(line.slice(5));on[ev.t]?.(ev.d);
+          const ev=JSON.parse(line.slice(5));
+          if(cold){cold=null;q('.step').classList.add('done');q('.step span').textContent=`模型已加载进内存，用了 ${secs((Date.now()-t0)/1000)}`;refresh();}
+          on[ev.t]?.(ev.d);
           $('#live').textContent=n?Math.round(n/((Date.now()-t0)/1000))+' 块/秒':ev.t==='tool'?'':'等首字…';if(follow)scrollEnd();}}}
   }catch(e){if(e.name!=='AbortError')fail(e.message);}
   sc.removeEventListener('scroll',onScroll);aborter=null;setBusy(false);

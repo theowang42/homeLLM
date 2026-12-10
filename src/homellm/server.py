@@ -133,7 +133,8 @@ async def api_config_set(body: ConfigIn):
 @app.get("/api/status")
 async def api_status():
     """面板一屏要的全部：服务、内存、模型、最近调用。oMLX 挂了也要能返回。"""
-    out = {"omlx": None, "error": None, "memory": sysinfo.memory(), "models": [], "calls": calls.recent(12)}
+    out = {"omlx": None, "error": None, "memory": sysinfo.memory(), "models": [], "calls": calls.recent(12),
+           "now": time.time(), "idle_timeout": omlx.idle_timeout()}
     try:
         st, out["models"] = await asyncio.gather(omlx.status(), omlx.models())
         out["omlx"] = {"version": st.get("version"), "uptime": st.get("uptime_seconds"),
