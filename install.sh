@@ -1,10 +1,10 @@
 #!/bin/bash
 # homeLLM 一键安装：把一台 Apple Silicon Mac 变成家庭大模型服务器。
-# 用法：curl -fsSL https://raw.githubusercontent.com/theowang42/homellm/main/install.sh | bash
+# 用法：curl -fsSL https://raw.githubusercontent.com/theowang42/homeLLM/main/install.sh | bash
 # 可重复运行；每一步已经做过就跳过。
 set -euo pipefail
 
-REPO="${HOMELLM_REPO:-https://github.com/theowang42/homellm}"
+REPO="${HOMELLM_REPO:-https://github.com/theowang42/homeLLM}"
 OMLX_PORT="${OMLX_PORT:-8000}"
 WEB_PORT="${HOMELLM_PORT:-8090}"
 OMLX_HOME="$HOME/.omlx"

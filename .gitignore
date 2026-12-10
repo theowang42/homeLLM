@@ -6,3 +6,4 @@ dist/
 dist/
 mac/icon-src/three.js
 mac/icon-src/*.png
+PLAN.md

@@ -5,14 +5,12 @@
 ## 三分钟
 
 ```bash
-curl -fsSL https://raw.githubusercontent.com/theowang42/homellm/main/install.sh | bash
+curl -fsSL https://raw.githubusercontent.com/theowang42/homeLLM/main/install.sh | bash
 ```
 
 跑完屏幕上有一个地址和一个密码。手机连同一个 Wi-Fi，打开地址，输密码，开始聊。
 
 它做了什么：装 [oMLX](https://github.com/jundot/omlx)（Apple Silicon 上最快的推理引擎）、绑局域网并生成 API key、注册开机自启、装 homellm 网页并常驻。重复跑不出错。已有 LM Studio 的模型会直接软链进来，不重复下载。
-
-> 开发中。还没发 GitHub，上面的地址暂时不可用；在仓库目录里跑 `./install.sh` 效果一样。
 
 ## Mac App
 
@@ -29,8 +27,8 @@ curl -fsSL https://raw.githubusercontent.com/theowang42/homellm/main/install.sh 
 ```bash
 homellm status                # 服务、内存、哪个模型在内存里
 homellm models                # 列出模型：在内存 / 在硬盘 / 大小
-homellm pull mlx-community/Qwen3.6-35B-A3B-4bit   # 下载（断点续传，先查磁盘够不够）
-homellm use qwen3.6-35b-a3b   # 加载进内存，默认把别的卸掉
+homellm pull mlx-community/Qwen4-35B-A3B-4bit   # 下载（断点续传，先查磁盘够不够）
+homellm use qwen4-35b-a3b     # 加载进内存，默认把别的卸掉
 homellm unload <名字>          # 从内存卸掉
 homellm rm <名字>              # 删模型：软链只删链接，真目录进废纸篓
 homellm password              # 看网页密码；带参数则改密码
@@ -41,14 +39,13 @@ uv run pytest                 # 测试
 ## 网页有什么
 
 - 聊天：流式输出，随时停止，重新生成，编辑已发的消息；思考开关；每条回复显示 tok/s、token 数、首字延迟
-- 发图片和文本文件给模型（Qwen3.6 能看图）；粘贴、拖拽都行
+- 发图片和文本文件给模型（Qwen4 能看图）；粘贴、拖拽都行
 - 联网开关：模型可以搜网页（Exa 免 key 接口）和读网页，步骤显示在回复上方
 - 内置浏览器：点回复里的链接在右栏打开，不跳出去
 - 会话：置顶、重命名、归档、删除（··· 或右键）
 - 面板：上下文占用（精确 token 数）、内存、模型在内存/硬盘、一键加载/卸载/下载/删除、最近调用、重启 oMLX、局域网访问开关
 - 聊天记录存在 `~/.homellm/homellm.db`，所有设备共用
 - 网页有密码，cookie 一年有效；改密码所有设备重新登录
-- 面板：内存、每个模型在内存还是在硬盘、闲置多久、一键加载/卸载、最近调用记录
 
 ## 结构
 
@@ -81,5 +78,3 @@ mac/
   make_icon.py  把 AppIcon.png 缩成各个尺寸
   build.sh      编译成 homeLLM.app
 ```
-
-计划见 [PLAN.md](PLAN.md)。
