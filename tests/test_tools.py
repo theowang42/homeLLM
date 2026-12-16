@@ -1,4 +1,4 @@
-from homellm.tools import html_to_text, describe
+from homellm.tools import describe, html_to_text
 
 
 def test_html_to_text_strips_script_and_tags():
@@ -23,7 +23,9 @@ def test_html_to_text_keeps_links_resolved_and_deduped():
 
 def test_locate_and_paging():
     import asyncio
+
     from homellm import tools
+
     text = "开头。" + "x" * 3000 + "价格 99 元" + "y" * 3000 + "结尾"
     tools._page_cache["https://t.test/"] = text
     r = asyncio.run(tools.fetch_page("https://t.test/", query="价格"))
@@ -43,6 +45,7 @@ def test_describe_fetch_variants():
 
 def test_locate_prefers_phrase_and_caps_output():
     from homellm import tools
+
     text = ("in version 3 " * 2000) + "asyncio.timeout Added in version 3.11" + (" in " * 2000)
     tools._page_cache["https://t2.test/"] = text
     r = tools._locate(text, "asyncio.timeout Added in version 3.11")
@@ -53,5 +56,7 @@ def test_locate_prefers_phrase_and_caps_output():
 
 def test_fetch_page_reports_refusal_to_model():
     import asyncio
+
     from homellm import tools
+
     assert "不读本机和内网地址" in asyncio.run(tools.fetch_page("http://10.0.0.1/"))

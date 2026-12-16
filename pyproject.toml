@@ -28,8 +28,21 @@ build-backend = "uv_build"
 dev = [
     "pytest>=9.2.0",
     "pytest-asyncio>=1.4.1.post1",
+    "ruff>=0.17.7",
 ]
 
 [tool.pytest.ini_options]
 asyncio_mode = "auto"
 asyncio_default_fixture_loop_scope = "function"
+
+[tool.ruff]
+line-length = 110
+target-version = "py312"
+
+[tool.ruff.lint]
+# E/W 风格、F 明显错误（未用的导入和变量）、B 常见坑、UP 新语法、SIM 可简化、I 导入排序
+select = ["E", "W", "F", "B", "UP", "SIM", "I"]
+ignore = [
+    "E501",   # 行宽交给 ruff format；中文长字符串没法折
+    "SIM108", # 不强求把 if/else 写成三元表达式
+]

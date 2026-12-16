@@ -1,4 +1,5 @@
 """每个测试一套干净的数据目录：homellm 和 oMLX 的目录都指到临时文件夹，跟真机互不影响。"""
+
 import importlib
 
 import pytest
@@ -11,7 +12,7 @@ from homellm import auth, config
 def home(tmp_path, monkeypatch):
     monkeypatch.setenv("HOMELLM_HOME", str(tmp_path / "homellm"))
     monkeypatch.setenv("OMLX_HOME", str(tmp_path / "omlx"))
-    importlib.reload(config)   # 所有模块都是用到时才读 config.X，reload 一下就全指向新目录
+    importlib.reload(config)  # 所有模块都是用到时才读 config.X，reload 一下就全指向新目录
     auth._fails.clear()
     yield tmp_path
     monkeypatch.undo()
@@ -21,7 +22,8 @@ def home(tmp_path, monkeypatch):
 @pytest.fixture
 def server():
     from homellm import server
-    return importlib.reload(server)   # 重新建 Store，用临时目录里的库
+
+    return importlib.reload(server)  # 重新建 Store，用临时目录里的库
 
 
 @pytest.fixture

@@ -3,6 +3,7 @@
 隐私：搜索走 Exa 的免 key 接口，只有搜索词会发给 Exa，聊天内容不会；
 读网页是这台机器自己去抓（经 net.fetch），只有那个网站知道有人来过。
 """
+
 import json
 import re
 from html import unescape
@@ -13,28 +14,47 @@ import httpx
 from . import net
 
 EXA_MCP_URL = "https://mcp.exa.ai/mcp"
-MAX_SEARCH_CHARS = 6000   # 一次搜索结果最多给模型这么多字
-MAX_PAGE_CHARS = 12000    # 一次读网页最多给模型这么多字，更多的用 offset 翻页
-SNIPPET = 500             # 按关键词定位时，每个命中前后各给多少字
+MAX_SEARCH_CHARS = 6000  # 一次搜索结果最多给模型这么多字
+MAX_PAGE_CHARS = 12000  # 一次读网页最多给模型这么多字，更多的用 offset 翻页
+SNIPPET = 500  # 按关键词定位时，每个命中前后各给多少字
 MAX_SNIPPETS = 6
-CACHE_PAGES = 40          # 记住最近读过的页面，翻页和定位不用重抓
+CACHE_PAGES = 40  # 记住最近读过的页面，翻页和定位不用重抓
 
 TOOLS = [
-    {"type": "function", "function": {
-        "name": "web_search",
-        "description": "搜索互联网。需要最新信息、事实核对、不知道网址时用。返回标题、链接和正文摘要。",
-        "parameters": {"type": "object", "properties": {
-            "query": {"type": "string", "description": "搜索词，用用户的语言"}},
-            "required": ["query"]}}},
-    {"type": "function", "function": {
-        "name": "fetch_page",
-        "description": ("读取一个网页。正文里的链接会写成 [文字](网址)，想进哪个页面就再用它的网址调一次。"
-                        "页面长的话：给 query 只看关键词附近的内容；给 offset 从那个位置继续往后读。"),
-        "parameters": {"type": "object", "properties": {
-            "url": {"type": "string"},
-            "query": {"type": "string", "description": "可选。只返回含这个关键词的片段，用来在长页面里定位"},
-            "offset": {"type": "integer", "description": "可选。从第几个字开始读，用来翻页"}},
-            "required": ["url"]}}},
+    {
+        "type": "function",
+        "function": {
+            "name": "web_search",
+            "description": "搜索互联网。需要最新信息、事实核对、不知道网址时用。返回标题、链接和正文摘要。",
+            "parameters": {
+                "type": "object",
+                "properties": {"query": {"type": "string", "description": "搜索词，用用户的语言"}},
+                "required": ["query"],
+            },
+        },
+    },
+    {
+        "type": "function",
+        "function": {
+            "name": "fetch_page",
+            "description": (
+                "读取一个网页。正文里的链接会写成 [文字](网址)，想进哪个页面就再用它的网址调一次。"
+                "页面长的话：给 query 只看关键词附近的内容；给 offset 从那个位置继续往后读。"
+            ),
+            "parameters": {
+                "type": "object",
+                "properties": {
+                    "url": {"type": "string"},
+                    "query": {
+                        "type": "string",
+                        "description": "可选。只返回含这个关键词的片段，用来在长页面里定位",
+                    },
+                    "offset": {"type": "integer", "description": "可选。从第几个字开始读，用来翻页"},
+                },
+                "required": ["url"],
+            },
+        },
+    },
 ]
 
 
@@ -44,7 +64,9 @@ async def run_tool(name: str, args: dict) -> str:
         if name == "web_search":
             return await web_search(str(args.get("query", "")))
         if name == "fetch_page":
-            return await fetch_page(str(args.get("url", "")), str(args.get("query") or ""), args.get("offset") or 0)
+            return await fetch_page(
+                str(args.get("url", "")), str(args.get("query") or ""), args.get("offset") or 0
+            )
     except Exception as e:  # noqa: BLE001
         return f"工具出错：{e}"
     return f"没有这个工具：{name}"
@@ -55,20 +77,32 @@ def describe(name: str, args: dict) -> str:
     if name == "web_search":
         return f"搜索「{args.get('query', '')}」"
     if name == "fetch_page":
-        extra = f"，找「{args['query']}」" if args.get("query") else (f"，从第 {args['offset']} 字起" if args.get("offset") else "")
+        extra = (
+            f"，找「{args['query']}」"
+            if args.get("query")
+            else (f"，从第 {args['offset']} 字起" if args.get("offset") else "")
+        )
         return f"读取 {args.get('url', '')}{extra}"
     return name
 
 
 # ---------- 搜索 ----------
 async def web_search(query: str, num_results: int = 5) -> str:
-    body = {"jsonrpc": "2.0", "id": 1, "method": "tools/call",
-            "params": {"name": "web_search_exa", "arguments": {"query": query, "numResults": num_results}}}
+    body = {
+        "jsonrpc": "2.0",
+        "id": 1,
+        "method": "tools/call",
+        "params": {"name": "web_search_exa", "arguments": {"query": query, "numResults": num_results}},
+    }
     headers = {"Accept": "application/json, text/event-stream", "x-exa-source": "homellm"}
     async with httpx.AsyncClient(timeout=40) as c:
         r = await c.post(EXA_MCP_URL + "?tools=web_search_exa", json=body, headers=headers)
     if r.status_code != 200:
-        return "搜索失败：Exa 免费额度被限流（429），稍后再试。" if r.status_code == 429 else f"搜索失败：HTTP {r.status_code}"
+        return (
+            "搜索失败：Exa 免费额度被限流（429），稍后再试。"
+            if r.status_code == 429
+            else f"搜索失败：HTTP {r.status_code}"
+        )
     # 回来的可能是 SSE（多行 data:）也可能是一整段 JSON，找到第一条带 result 或 error 的
     parsed = {}
     for raw in [line[5:] for line in r.text.splitlines() if line.startswith("data:")] or [r.text]:
@@ -100,12 +134,16 @@ async def fetch_page(url: str, query: str = "", offset: int = 0) -> str:
     if query:
         return _locate(text, query)
     offset = max(0, int(offset or 0))
-    chunk = text[offset:offset + MAX_PAGE_CHARS]
+    chunk = text[offset : offset + MAX_PAGE_CHARS]
     if not chunk:
         return f"offset 超出了，全页只有 {len(text)} 字"
     end = offset + len(chunk)
     head = f"[全页 {len(text)} 字，这是第 {offset}–{end} 字]\n" if len(text) > MAX_PAGE_CHARS else ""
-    tail = f"\n\n[后面还有 {len(text) - end} 字，用 offset={end} 继续读，或用 query 定位]" if end < len(text) else ""
+    tail = (
+        f"\n\n[后面还有 {len(text) - end} 字，用 offset={end} 继续读，或用 query 定位]"
+        if end < len(text)
+        else ""
+    )
     return head + chunk + tail
 
 
@@ -120,7 +158,7 @@ async def _page_text(url: str) -> str:
         if page.truncated:
             text += f"\n\n[页面超过 {net.MAX_BYTES // 1048576} MB，后面的没读]"
         if len(_page_cache) >= CACHE_PAGES:
-            del _page_cache[next(iter(_page_cache))]   # 扔掉最早的
+            del _page_cache[next(iter(_page_cache))]  # 扔掉最早的
         _page_cache[url] = text
     return _page_cache[url]
 

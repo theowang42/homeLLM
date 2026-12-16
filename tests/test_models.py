@@ -5,12 +5,16 @@ from unittest import mock
 
 import pytest
 
-from homellm import config, models as M
+from homellm import config
+from homellm import models as M
 
 
 def test_name_for():
     assert M.name_for("mlx-community/Qwen3.6-35B-A3B-4bit") == "qwen3.6-35b-a3b"
-    assert M.name_for("froggeric/Qwen3.6-35B-A3B-Uncensored-Heretic-MLX-4bit") == "qwen3.6-35b-a3b-uncensored-heretic"
+    assert (
+        M.name_for("froggeric/Qwen3.6-35B-A3B-Uncensored-Heretic-MLX-4bit")
+        == "qwen3.6-35b-a3b-uncensored-heretic"
+    )
     assert M.name_for("mlx-community/Llama-3.2-3B-Instruct-bf16") == "llama-3.2-3b-instruct"
     assert M.valid_name("qwen3.6-35b") and not M.valid_name("Bad Name") and not M.valid_name("../x")
 
@@ -28,7 +32,8 @@ def test_is_complete_and_local_models(tmp_path, monkeypatch):
     _fake_model(tmp_path / "a")
     _fake_model(tmp_path / "b", complete=False)
     (tmp_path / "c").mkdir()  # 空目录
-    real = tmp_path / "real"; _fake_model(real)
+    real = tmp_path / "real"
+    _fake_model(real)
     os.symlink(real, tmp_path / "linked")
     got = {m["id"]: m for m in M.local_models()}
     assert got["a"]["complete"] and got["a"]["size"] == 102
@@ -61,7 +66,9 @@ def test_pull_downloads_with_mocked_hub(tmp_path, monkeypatch):
     def fake_snapshot(repo_id, local_dir, **kw):
         _fake_model(Path(local_dir))
         return str(local_dir)
+
     import huggingface_hub
+
     monkeypatch.setattr(huggingface_hub, "snapshot_download", fake_snapshot)
     r = M.pull("org/My-Model-4bit", quiet=True)
     assert r["id"] == "my-model" and not r["skipped"]
@@ -83,15 +90,19 @@ async def test_rm_symlink_vs_dir(tmp_path, monkeypatch):
 
     async def no_unload(name):  # oMLX 不在
         raise M.ModelError("offline")
+
     monkeypatch.setattr(M, "unload", no_unload)
-    real = tmp_path / "orig"; _fake_model(real)
+    real = tmp_path / "orig"
+    _fake_model(real)
     (tmp_path / "models").mkdir()
     os.symlink(real, tmp_path / "models" / "linked")
     _fake_model(tmp_path / "models" / "mine")
     r = await M.rm("linked")
     assert r["how"] == "unlinked" and real.exists() and not (tmp_path / "models" / "linked").exists()
     r = await M.rm("mine")
-    assert r["how"] == "trashed" and Path(r["target"]).exists() and not (tmp_path / "models" / "mine").exists()
+    assert (
+        r["how"] == "trashed" and Path(r["target"]).exists() and not (tmp_path / "models" / "mine").exists()
+    )
     with pytest.raises(M.ModelError, match="没有"):
         await M.rm("nope")
 
@@ -102,10 +113,18 @@ async def test_use_unloads_others(monkeypatch):
     calls = []
 
     async def fake_models():
-        return [{"id": k, "loaded": v, "loading": False, "size": 1, "last_access": None} for k, v in state.items()]
+        return [
+            {"id": k, "loaded": v, "loading": False, "size": 1, "last_access": None} for k, v in state.items()
+        ]
 
-    async def fake_load(n): calls.append(("load", n)); state[n] = True
-    async def fake_unload(n): calls.append(("unload", n)); state[n] = False
+    async def fake_load(n):
+        calls.append(("load", n))
+        state[n] = True
+
+    async def fake_unload(n):
+        calls.append(("unload", n))
+        state[n] = False
+
     monkeypatch.setattr(M.omlx, "models", fake_models)
     monkeypatch.setattr(M.omlx, "load", fake_load)
     monkeypatch.setattr(M.omlx, "unload", fake_unload)
@@ -127,8 +146,10 @@ def test_link_lmstudio(tmp_path, monkeypatch):
     monkeypatch.setattr(config, "MODELS_DIR", tmp_path / "models")
     lms = tmp_path / "lmstudio"
     _fake_model(lms / "mlx-community" / "Qwen4-8B-MLX-4bit")
-    (lms / "someone" / "not-a-model").mkdir(parents=True)   # 没有 config.json
+    (lms / "someone" / "not-a-model").mkdir(parents=True)  # 没有 config.json
     assert M.link_lmstudio(lms) == ["qwen4-8b"]
-    assert (tmp_path / "models" / "qwen4-8b").resolve() == (lms / "mlx-community" / "Qwen4-8B-MLX-4bit").resolve()
+    assert (tmp_path / "models" / "qwen4-8b").resolve() == (
+        lms / "mlx-community" / "Qwen4-8B-MLX-4bit"
+    ).resolve()
     os.rename(tmp_path / "models" / "qwen4-8b", tmp_path / "models" / "renamed")
-    assert M.link_lmstudio(lms) == []   # 链过的不管改成什么名都不再链
+    assert M.link_lmstudio(lms) == []  # 链过的不管改成什么名都不再链

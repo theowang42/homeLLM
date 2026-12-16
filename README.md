@@ -35,6 +35,8 @@ homellm link                  # 把 LM Studio 已下载的模型软链进来
 homellm password              # 看网页密码；带参数则改密码
 homellm serve                 # 手动起网页（装好后已常驻，不用敲）
 uv run pytest                 # 测试
+uv run ruff check && uv run ruff format   # Python 检查和格式化（规则在 pyproject.toml）
+npx prettier@3.8.1 --write src/homellm/web/*.js   # 前端格式化（规则在 .prettierrc.json）
 ```
 
 ## 网页有什么
@@ -71,7 +73,9 @@ src/homellm/
     app.css         样式
     app.js          前端逻辑（无框架、无构建，开头有分段目录）
     login.html      登录页
+    browser-inject.js  注进内置浏览器网页里的脚本（接管点链接）
 tests/              pytest；oMLX 和网络都用假的，不需要 Mac
+.github/workflows/ci.yml  每次推送都跑：ruff、prettier、shellcheck、pytest
 mac/
   main.swift        WebKit 壳：窗口、菜单、外链交给默认浏览器、选文件
   AppIcon.png       图标（1024×1024）

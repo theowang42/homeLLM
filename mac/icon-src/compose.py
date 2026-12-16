@@ -4,7 +4,9 @@
 #      （要把 three.js r159 的 build/three.js 放到这个目录，它没有进 git）
 #   2. python3 compose.py                 把机器放到底板上，画气泡和光影 → ../AppIcon.png（1024×1024）
 # 底板照 macOS 自带的深色图标：近黑、一圈细边光。全部按 2 倍画再缩小，边缘才顺。要 Pillow 和 NumPy。
+import itertools
 import os
+
 import numpy as np
 from PIL import Image, ImageFilter
 
@@ -37,7 +39,7 @@ def segment(ax, ay, bx, by, half=0.0):
 
 def path(points, half):
     d = np.full((S, S), 1e9, np.float32)
-    for (ax, ay), (bx, by) in zip(points, points[1:]):
+    for (ax, ay), (bx, by) in itertools.pairwise(points):
         d = np.minimum(d, segment(ax, ay, bx, by, half))
     return d
 
@@ -47,7 +49,7 @@ def poly(pts):
     d = np.full((S, S), 1e9, np.float32)
     pos = np.ones((S, S), bool)
     neg = np.ones((S, S), bool)
-    for (ax, ay), (bx, by) in zip(pts, pts[1:] + pts[:1]):
+    for (ax, ay), (bx, by) in itertools.pairwise(pts + pts[:1]):
         d = np.minimum(d, segment(ax, ay, bx, by))
         c = (bx - ax) * (y - ay) - (by - ay) * (x - ax)
         pos &= c >= 0
@@ -57,15 +59,20 @@ def poly(pts):
 
 def house(cx, top, w, roof, wall, r, k=1.0, ax=None, ay=None):
     """房子：五边形，圆角 r。k 是绕 (ax, ay) 的缩放。"""
-    pts = [(cx, top), (cx + w / 2, top + roof), (cx + w / 2, top + roof + wall),
-           (cx - w / 2, top + roof + wall), (cx - w / 2, top + roof)]
+    pts = [
+        (cx, top),
+        (cx + w / 2, top + roof),
+        (cx + w / 2, top + roof + wall),
+        (cx - w / 2, top + roof + wall),
+        (cx - w / 2, top + roof),
+    ]
     if ax is not None:
         pts = [(ax + (px - ax) * k, ay + (py - ay) * k) for px, py in pts]
     return poly(pts) - r * k
 
 
 def rgb(h):
-    return np.array([int(h[i:i + 2], 16) for i in (1, 3, 5)], np.float32) / 255
+    return np.array([int(h[i : i + 2], 16) for i in (1, 3, 5)], np.float32) / 255
 
 
 def over(dst, color, alpha):
@@ -105,10 +112,12 @@ def plate():
     img = np.zeros((S, S, 4), np.float32)
     img = over(img, ZERO, blur(smooth(squircle(C, C + 10, R - 4)), 12) * 0.35)
     t = np.clip((y - (C - R)) / (2 * R), 0, 1)[..., None]
-    img = over(img, rgb('#1f1e1e') * (1 - t) + rgb('#0f0f0f') * t, inside)
+    img = over(img, rgb("#1f1e1e") * (1 - t) + rgb("#0f0f0f") * t, inside)
     gy, gx = np.gradient(body)
     ny = gy / np.maximum(np.hypot(gx, gy), 1e-6)
-    edge = np.exp(-np.maximum(-body, 0) / 6.4) * (0.55 * np.clip(-ny, 0, 1) ** 1.2 + 0.30 * np.clip(ny, 0, 1) ** 1.5 + 0.10)
+    edge = np.exp(-np.maximum(-body, 0) / 6.4) * (
+        0.55 * np.clip(-ny, 0, 1) ** 1.2 + 0.30 * np.clip(ny, 0, 1) ** 1.5 + 0.10
+    )
     return over(img, ONE, edge * inside)
 
 
@@ -136,27 +145,32 @@ def bar(cx, cy, half_len, half):
     return segment(cx - half_len, cy, cx + half_len, cy, half)
 
 
-circ = lambda cx, cy, r: np.hypot(x - cx, y - cy) - r
-down = lambda a, px: np.roll(a, int(px * SS), 0)
+def circ(cx, cy, r):
+    return np.hypot(x - cx, y - cy) - r
+
+
+def down(a, px):
+    return np.roll(a, int(px * SS), 0)
+
 
 # 版面（都按 1024 的画布）
-MW, MCY = 548, 664            # 机器的宽度、中心高度
-BX, BY, HW, HH, RR = 512, 298, 202, 104, 100   # 气泡的中心、半宽、半高、圆角
-BLUE_TOP, BLUE_BOTTOM, BLUE_GLOW = '#5ab8ff', '#0a6cff', '#0a84ff'
+MW, MCY = 548, 664  # 机器的宽度、中心高度
+BX, BY, HW, HH, RR = 512, 298, 202, 104, 100  # 气泡的中心、半宽、半高、圆角
+BLUE_TOP, BLUE_BOTTOM, BLUE_GLOW = "#5ab8ff", "#0a6cff", "#0a84ff"
 
 img = plate()
 
 # 机器：贴到画布上，得到它的颜色和透明度
-m = Image.open(os.path.join(HERE, 'mini_mid-blue.png')).convert('RGBA')
+m = Image.open(os.path.join(HERE, "mini_mid-blue.png")).convert("RGBA")
 m = m.crop(m.getbbox())
 mw = MW * SS
 mh = round(m.height * mw / m.width)
-layer = Image.new('RGBA', (S, S), (0, 0, 0, 0))
+layer = Image.new("RGBA", (S, S), (0, 0, 0, 0))
 mx0, my0 = (S - mw) // 2, MCY * SS - mh // 2
 layer.alpha_composite(m.resize((mw, mh), Image.LANCZOS), (mx0, my0))
 L = np.asarray(layer, np.float32) / 255
 malpha = L[..., 3]
-top_cy = (my0 + mh * 0.27) / SS       # 机器顶面的中心高度
+top_cy = (my0 + mh * 0.27) / SS  # 机器顶面的中心高度
 
 # 气泡的形状：圆角长条 + 朝下指向机器的小尾巴
 qx, qy = np.abs(x - BX) - HW + RR, np.abs(y - BY) - HH + RR
@@ -188,7 +202,8 @@ img = screen(img, ONE, smooth(np.abs(pill + 3.2) - 1.6, 2) * smooth(pill) * up(p
 for dx, al in ((-84, 1.0), (0, 0.72), (84, 0.46)):
     img = over(img, ONE, smooth(circ(BX + dx, BY, 27)) * al)
 
-out = Image.fromarray((np.clip(img, 0, 1) * 255 + 0.5).astype(np.uint8), 'RGBA').resize((1024, 1024), Image.LANCZOS)
-out.save(os.path.join(UP, 'AppIcon.png'))
-print(os.path.join(UP, 'AppIcon.png'))
-
+out = Image.fromarray((np.clip(img, 0, 1) * 255 + 0.5).astype(np.uint8), "RGBA").resize(
+    (1024, 1024), Image.LANCZOS
+)
+out.save(os.path.join(UP, "AppIcon.png"))
+print(os.path.join(UP, "AppIcon.png"))

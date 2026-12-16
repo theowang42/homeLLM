@@ -5,6 +5,7 @@
 这一条很要紧：不然有人把名字写成 /Users/你/.ssh/id_rsa 或 ../password，
 文件内容就会被贴进对话，再让模型复述一遍就拿走了。
 """
+
 import base64
 import hashlib
 import mimetypes
@@ -16,9 +17,35 @@ from pydantic import BaseModel, field_validator
 from . import config
 
 MAX_BYTES = 25 * 1024 * 1024
-MAX_TEXT_CHARS = 40000   # 文本文件贴进对话最多这么多字
-TEXT_EXT = frozenset(".txt .md .py .js .ts .json .csv .html .css .sh .yaml .yml .toml .log .xml .sql "
-                     ".go .rs .java .c .cpp .h .swift .rb".split())
+MAX_TEXT_CHARS = 40000  # 文本文件贴进对话最多这么多字
+TEXT_EXT = frozenset(
+    [
+        ".txt",
+        ".md",
+        ".py",
+        ".js",
+        ".ts",
+        ".json",
+        ".csv",
+        ".html",
+        ".css",
+        ".sh",
+        ".yaml",
+        ".yml",
+        ".toml",
+        ".log",
+        ".xml",
+        ".sql",
+        ".go",
+        ".rs",
+        ".java",
+        ".c",
+        ".cpp",
+        ".h",
+        ".swift",
+        ".rb",
+    ]
+)
 _NAME = re.compile(r"[0-9a-f]{20}(\.[a-z0-9]{1,10})?")
 
 
@@ -28,6 +55,7 @@ class AttachmentError(ValueError):
 
 class Attachment(BaseModel):
     """消息里引用的一个附件。file 是 save() 给的名字；name、type 只用来在界面上显示。"""
+
     file: str
     name: str = ""
     type: str = "application/octet-stream"
@@ -49,7 +77,7 @@ def save(data: bytes, filename: str, ctype: str | None) -> dict:
     if ext not in TEXT_EXT:
         if not ctype.startswith("image/"):
             raise AttachmentError("只支持图片和文本类文件（PDF 暂不支持）")
-        ext = mimetypes.guess_extension(ctype) or ""   # 图片的扩展名按类型定，不信文件名
+        ext = mimetypes.guess_extension(ctype) or ""  # 图片的扩展名按类型定，不信文件名
     name = hashlib.sha256(data).hexdigest()[:20] + ext
     config.FILES_DIR.mkdir(parents=True, exist_ok=True)
     (config.FILES_DIR / name).write_bytes(data)

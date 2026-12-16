@@ -1,8 +1,10 @@
 from homellm.calls import parse_line, recent
 
-LINE = ("2026-11-02 17:07:22,939 - omlx.server - INFO - [-] - Chat completion: "
-        "model=qwen3.6-35b-a3b-uncensored, 133 tokens in 1.74s (95.2 tok/s), prompt: 22, "
-        "finish_reason=stop, max_tokens=300, request_max_tokens=300")
+LINE = (
+    "2026-11-02 17:07:22,939 - omlx.server - INFO - [-] - Chat completion: "
+    "model=qwen3.6-35b-a3b-uncensored, 133 tokens in 1.74s (95.2 tok/s), prompt: 22, "
+    "finish_reason=stop, max_tokens=300, request_max_tokens=300"
+)
 
 
 def test_parse_line():

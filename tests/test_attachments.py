@@ -21,8 +21,11 @@ def test_for_model_embeds_text_and_images(home):
     out = attachments.for_model(msg)
     assert out["content"][0]["image_url"]["url"].startswith("data:image/png;base64,")
     assert "[文件 notes.md]" in out["content"][1]["text"] and "正文" in out["content"][1]["text"]
-    assert "root" not in str(out)   # 不是我们生成的名字直接跳过
-    assert attachments.for_model({"role": "user", "content": "纯文字"}) == {"role": "user", "content": "纯文字"}
+    assert "root" not in str(out)  # 不是我们生成的名字直接跳过
+    assert attachments.for_model({"role": "user", "content": "纯文字"}) == {
+        "role": "user",
+        "content": "纯文字",
+    }
 
 
 def test_rejects_big_and_unsupported():

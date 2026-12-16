@@ -3,6 +3,7 @@
 两张表：conversations（对话：标题、模型、置顶、归档）和 messages（消息：角色、正文、思考、统计、附件）。
 stats 和 attachments 存成 JSON 文本，读出来时还原。
 """
+
 import json
 import sqlite3
 import time
@@ -24,8 +25,10 @@ CREATE TABLE IF NOT EXISTS messages (
 CREATE INDEX IF NOT EXISTS idx_msg_conv ON messages(conv_id, id);
 """
 # 老版本建的库缺这些列，打开时补上
-_OLD_DB_LACKS = {"conversations": {"pinned": "INTEGER NOT NULL DEFAULT 0", "archived": "INTEGER NOT NULL DEFAULT 0"},
-                 "messages": {"attachments": "TEXT"}}
+_OLD_DB_LACKS = {
+    "conversations": {"pinned": "INTEGER NOT NULL DEFAULT 0", "archived": "INTEGER NOT NULL DEFAULT 0"},
+    "messages": {"attachments": "TEXT"},
+}
 
 
 def _short(text: str, n: int) -> str:
@@ -57,14 +60,24 @@ class Store:
 
     # ---- 会话 ----
     def list_conversations(self) -> list[dict]:
-        return [dict(r) for r in self.db.execute(
-            "SELECT id, title, model, created, updated, pinned, archived FROM conversations "
-            "ORDER BY pinned DESC, updated DESC")]
+        return [
+            dict(r)
+            for r in self.db.execute(
+                "SELECT id, title, model, created, updated, pinned, archived FROM conversations "
+                "ORDER BY pinned DESC, updated DESC"
+            )
+        ]
 
     def create_conversation(self, model: str | None = None, title: str = "新对话") -> dict:
         cid, now = uuid.uuid4().hex[:12], time.time()
-        self._run("INSERT INTO conversations (id, title, model, created, updated) VALUES (?,?,?,?,?)",
-                  cid, title, model, now, now)
+        self._run(
+            "INSERT INTO conversations (id, title, model, created, updated) VALUES (?,?,?,?,?)",
+            cid,
+            title,
+            model,
+            now,
+            now,
+        )
         return self.get_conversation(cid)
 
     def get_conversation(self, cid: str) -> dict | None:
@@ -74,22 +87,45 @@ class Store:
     def delete_conversation(self, cid: str) -> bool:
         return self._run("DELETE FROM conversations WHERE id=?", cid).rowcount > 0
 
-    def update_conversation(self, cid: str, *, title: str | None = None, model: str | None = None,
-                            pinned: bool | None = None, archived: bool | None = None) -> dict | None:
-        sets = {"title": title and _short(title, 60), "model": model,
-                "pinned": pinned if pinned is None else int(pinned),
-                "archived": archived if archived is None else int(archived)}
+    def update_conversation(
+        self,
+        cid: str,
+        *,
+        title: str | None = None,
+        model: str | None = None,
+        pinned: bool | None = None,
+        archived: bool | None = None,
+    ) -> dict | None:
+        sets = {
+            "title": title and _short(title, 60),
+            "model": model,
+            "pinned": pinned if pinned is None else int(pinned),
+            "archived": archived if archived is None else int(archived),
+        }
         sets = {k: v for k, v in sets.items() if v not in (None, "")}
         if sets:
-            self._run(f"UPDATE conversations SET {', '.join(k + '=?' for k in sets)} WHERE id=?", *sets.values(), cid)
+            self._run(
+                f"UPDATE conversations SET {', '.join(k + '=?' for k in sets)} WHERE id=?",
+                *sets.values(),
+                cid,
+            )
         return self.get_conversation(cid)
 
     # ---- 消息 ----
     def messages(self, cid: str) -> list[dict]:
-        rows = self.db.execute("SELECT id, role, content, reasoning, stats, attachments, created FROM messages "
-                               "WHERE conv_id=? ORDER BY id", (cid,))
-        return [{**dict(r), "stats": json.loads(r["stats"]) if r["stats"] else None,
-                 "attachments": json.loads(r["attachments"]) if r["attachments"] else []} for r in rows]
+        rows = self.db.execute(
+            "SELECT id, role, content, reasoning, stats, attachments, created FROM messages "
+            "WHERE conv_id=? ORDER BY id",
+            (cid,),
+        )
+        return [
+            {
+                **dict(r),
+                "stats": json.loads(r["stats"]) if r["stats"] else None,
+                "attachments": json.loads(r["attachments"]) if r["attachments"] else [],
+            }
+            for r in rows
+        ]
 
     def truncate_from(self, cid: str, mid: int) -> int:
         """删掉这条及之后的所有消息（编辑用）。返回删了几条。"""
@@ -97,18 +133,41 @@ class Store:
 
     def drop_trailing_assistant(self, cid: str) -> int:
         """把末尾的模型回复删掉，留到最后一条用户消息。"""
-        return self._run("DELETE FROM messages WHERE conv_id=? AND id > COALESCE("
-                         "(SELECT MAX(id) FROM messages WHERE conv_id=? AND role='user'), 0)", cid, cid).rowcount
+        return self._run(
+            "DELETE FROM messages WHERE conv_id=? AND id > COALESCE("
+            "(SELECT MAX(id) FROM messages WHERE conv_id=? AND role='user'), 0)",
+            cid,
+            cid,
+        ).rowcount
 
-    def add_message(self, cid: str, role: str, content: str, reasoning: str | None = None,
-                    stats: dict | None = None, attachments: list | None = None) -> int:
+    def add_message(
+        self,
+        cid: str,
+        role: str,
+        content: str,
+        reasoning: str | None = None,
+        stats: dict | None = None,
+        attachments: list | None = None,
+    ) -> int:
         now = time.time()
-        first_user = role == "user" and not self.db.execute(
-            "SELECT 1 FROM messages WHERE conv_id=? AND role='user'", (cid,)).fetchone()
+        first_user = (
+            role == "user"
+            and not self.db.execute(
+                "SELECT 1 FROM messages WHERE conv_id=? AND role='user'", (cid,)
+            ).fetchone()
+        )
         mid = self.db.execute(
             "INSERT INTO messages (conv_id, role, content, reasoning, stats, attachments, created) VALUES (?,?,?,?,?,?,?)",
-            (cid, role, content, reasoning, json.dumps(stats) if stats else None,
-             json.dumps(attachments, ensure_ascii=False) if attachments else None, now)).lastrowid
+            (
+                cid,
+                role,
+                content,
+                reasoning,
+                json.dumps(stats) if stats else None,
+                json.dumps(attachments, ensure_ascii=False) if attachments else None,
+                now,
+            ),
+        ).lastrowid
         if first_user:
             self.db.execute("UPDATE conversations SET title=? WHERE id=?", (self.default_title(content), cid))
         self._run("UPDATE conversations SET updated=? WHERE id=?", now, cid)

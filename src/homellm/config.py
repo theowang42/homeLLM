@@ -8,6 +8,7 @@
   OMLX_HOME         oMLX 的目录（模型、配置、日志），默认 ~/.omlx
   HOMELLM_OMLX_URL  oMLX 的地址，默认 http://127.0.0.1:8000
 """
+
 import json
 import os
 from pathlib import Path
@@ -16,12 +17,12 @@ HOME = Path(os.environ.get("HOMELLM_HOME", Path.home() / ".homellm"))
 OMLX_HOME = Path(os.environ.get("OMLX_HOME", Path.home() / ".omlx"))
 OMLX_URL = os.environ.get("HOMELLM_OMLX_URL", "http://127.0.0.1:8000").rstrip("/")
 
-DB_PATH = HOME / "homellm.db"          # 聊天记录
-FILES_DIR = HOME / "files"             # 聊天里上传的图片和文件
-SETTINGS_PATH = HOME / "config.json"   # 网页里能改的设置
-PASSWORD_PATH = HOME / "password"      # 网页密码（0600）
-SECRET_PATH = HOME / "secret"          # 给登录 cookie 签名的密钥（0600）
-MODELS_DIR = OMLX_HOME / "models"      # 一个子目录一个模型，目录名就是模型 id
+DB_PATH = HOME / "homellm.db"  # 聊天记录
+FILES_DIR = HOME / "files"  # 聊天里上传的图片和文件
+SETTINGS_PATH = HOME / "config.json"  # 网页里能改的设置
+PASSWORD_PATH = HOME / "password"  # 网页密码（0600）
+SECRET_PATH = HOME / "secret"  # 给登录 cookie 签名的密钥（0600）
+MODELS_DIR = OMLX_HOME / "models"  # 一个子目录一个模型，目录名就是模型 id
 OMLX_LOG = OMLX_HOME / "logs" / "server.log"
 
 

@@ -1,4 +1,5 @@
 """homellm 命令行。每个子命令是一个 cmd_xxx 函数，在文件末尾的 COMMANDS 表里注册。"""
+
 import argparse
 import asyncio
 import sys
@@ -23,6 +24,7 @@ def _rescan() -> None:
 
 def cmd_serve(args):
     import uvicorn
+
     uvicorn.run("homellm.server:app", host=args.host, port=args.port, log_level="warning")
 
 
@@ -31,8 +33,10 @@ def cmd_status(_args):
     print(f"内存  {fmt_gb(mem['used'])} / {fmt_gb(mem['total'])}")
     st = asyncio.run(omlx.status())
     # oMLX 刚启动、还没处理过请求时，这几项可能是 null
-    print(f"oMLX  {st.get('version')}  运行 {int((st.get('uptime_seconds') or 0) // 60)} 分钟  "
-          f"请求 {st.get('total_requests') or 0}  平均 {st.get('avg_generation_tps') or 0:.0f} tok/s")
+    print(
+        f"oMLX  {st.get('version')}  运行 {int((st.get('uptime_seconds') or 0) // 60)} 分钟  "
+        f"请求 {st.get('total_requests') or 0}  平均 {st.get('avg_generation_tps') or 0:.0f} tok/s"
+    )
     cmd_models(_args)
 
 
@@ -48,7 +52,9 @@ def cmd_models(_args):
     for i in sorted(set(local) | set(live or {})):
         m, lm = (live or {}).get(i), local.get(i, {})
         note = "  软链" * bool(lm.get("link")) + "  不完整" * (not lm.get("complete", True))
-        print(f"  {i:<42} {_where(m) if live is not None else '在硬盘':<6} {fmt_gb((m or lm)['size']):>7}{note}")
+        print(
+            f"  {i:<42} {_where(m) if live is not None else '在硬盘':<6} {fmt_gb((m or lm)['size']):>7}{note}"
+        )
 
 
 def cmd_pull(args):
@@ -56,7 +62,11 @@ def cmd_pull(args):
         r = models.pull(args.repo, args.name)
     except KeyboardInterrupt:
         sys.exit("\n中断了，再跑一次会接着下")
-    print(f"✓ {r['id']} 已经有了（{fmt_gb(r['size'])}）" if r["skipped"] else f"✓ 下好了 {r['id']}（{fmt_gb(r['size'])}）→ {r['path']}")
+    print(
+        f"✓ {r['id']} 已经有了（{fmt_gb(r['size'])}）"
+        if r["skipped"]
+        else f"✓ 下好了 {r['id']}（{fmt_gb(r['size'])}）→ {r['path']}"
+    )
     _rescan()
     print(f"用它：homellm use {r['id']}")
 
@@ -86,10 +96,17 @@ def cmd_unload(args):
 
 
 def cmd_rm(args):
-    if not args.yes and input(f"删除 {args.name}？软链只删链接，真目录进废纸篓 [y/N] ").strip().lower() != "y":
+    if (
+        not args.yes
+        and input(f"删除 {args.name}？软链只删链接，真目录进废纸篓 [y/N] ").strip().lower() != "y"
+    ):
         return print("没删")
     r = asyncio.run(models.rm(args.name))
-    print(f"✓ 删了软链 {r['id']}，原文件还在 {r['target']}" if r["how"] == "unlinked" else f"✓ {r['id']} 移到废纸篓：{r['target']}")
+    print(
+        f"✓ 删了软链 {r['id']}，原文件还在 {r['target']}"
+        if r["how"] == "unlinked"
+        else f"✓ {r['id']} 移到废纸篓：{r['target']}"
+    )
     _rescan()
 
 
@@ -102,13 +119,27 @@ def cmd_password(args):
 
 # 子命令：名字 → (说明, 函数, [(参数, 选项)…])
 COMMANDS = {
-    "serve": ("启动网页（聊天 + 面板）", cmd_serve, [("--host", {"default": "0.0.0.0"}), ("--port", {"type": int, "default": 8090})]),
+    "serve": (
+        "启动网页（聊天 + 面板）",
+        cmd_serve,
+        [("--host", {"default": "0.0.0.0"}), ("--port", {"type": int, "default": 8090})],
+    ),
     "status": ("服务、内存、模型加载状态", cmd_status, []),
     "models": ("列出模型：在内存 / 在硬盘 / 大小", cmd_models, []),
-    "pull": ("从 HuggingFace 下载 MLX 模型", cmd_pull, [("repo", {"help": "如 mlx-community/Qwen4-35B-A3B-4bit"}),
-                                                  ("--name", {"help": "本地名字，默认从仓库名推"})]),
+    "pull": (
+        "从 HuggingFace 下载 MLX 模型",
+        cmd_pull,
+        [
+            ("repo", {"help": "如 mlx-community/Qwen4-35B-A3B-4bit"}),
+            ("--name", {"help": "本地名字，默认从仓库名推"}),
+        ],
+    ),
     "link": ("把 LM Studio 已下载的模型软链进来", cmd_link, []),
-    "use": ("加载进内存（默认卸掉别的）", cmd_use, [("name", {}), ("--keep", {"action": "store_true", "help": "别的不卸"})]),
+    "use": (
+        "加载进内存（默认卸掉别的）",
+        cmd_use,
+        [("name", {}), ("--keep", {"action": "store_true", "help": "别的不卸"})],
+    ),
     "unload": ("从内存卸掉", cmd_unload, [("name", {})]),
     "rm": ("删掉硬盘上的模型（进废纸篓）", cmd_rm, [("name", {}), ("--yes", {"action": "store_true"})]),
     "rescan": ("让 oMLX 重新扫描模型目录", lambda _args: _rescan(), []),

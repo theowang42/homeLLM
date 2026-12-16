@@ -10,6 +10,7 @@ stream_reply 的流程：
   {"t": "tool", "d": 步骤说明}  {"t": "tool_done", "d": 步骤说明}
   {"t": "error", "d": 出错原因}  {"t": "done", "stats": 统计}
 """
+
 import asyncio
 import json
 import time
@@ -20,11 +21,11 @@ from . import attachments, omlx, tools
 from .store import Store
 
 MAX_TOOL_ROUNDS = 20
-KEEP_FULL_TOOL_RESULTS = 4   # 只有最近这几条工具结果保留全文，更早的裁短，免得十几轮下来上下文爆掉
+KEEP_FULL_TOOL_RESULTS = 4  # 只有最近这几条工具结果保留全文，更早的裁短，免得十几轮下来上下文爆掉
 TRIMMED_TOOL_CHARS = 1500
 
-_stop_requested: set[str] = set()     # 用户点了停止的对话 id
-_background: set[asyncio.Task] = set()   # 后台起标题的任务；留个引用，免得被垃圾回收
+_stop_requested: set[str] = set()  # 用户点了停止的对话 id
+_background: set[asyncio.Task] = set()  # 后台起标题的任务；留个引用，免得被垃圾回收
 
 
 def request_stop(cid: str) -> None:
@@ -42,7 +43,8 @@ def system_prompt(web: bool) -> str:
             "3. 页面太长：fetch_page 加 query 只看关键词附近；加 offset 往后翻。\n"
             "4. 没找到就换个入口（站内别的链接、换搜索词、搜「site:域名 关键词」），多试几次再放弃。\n"
             "5. 只根据读到的内容回答，别凭印象补。实在找不到就直说，并列出你看过哪些页面。\n"
-            "6. 回答时给出来源链接。")
+            "6. 回答时给出来源链接。"
+        )
     return prompt
 
 
@@ -50,23 +52,30 @@ def system_prompt(web: bool) -> str:
 @dataclass
 class _Reply:
     """一次回复过程中攒下的东西。"""
+
     model: str
     started: float = field(default_factory=time.time)
-    first_token: float | None = None   # 出第一个字用了几秒
+    first_token: float | None = None  # 出第一个字用了几秒
     content: list[str] = field(default_factory=list)
     reasoning: list[str] = field(default_factory=list)
-    steps: list[str] = field(default_factory=list)   # 用过的工具，界面上显示
-    usage: dict = field(default_factory=dict)        # oMLX 最后报的 token 用量
+    steps: list[str] = field(default_factory=list)  # 用过的工具，界面上显示
+    usage: dict = field(default_factory=dict)  # oMLX 最后报的 token 用量
     stopped: bool = False
     saved: bool = False
 
     def stats(self) -> dict:
         total, tokens = time.time() - self.started, self.usage.get("completion_tokens")
         generating = total - (self.first_token or 0)
-        return {"model": self.model, "tokens": tokens, "prompt_tokens": self.usage.get("prompt_tokens"),
-                "ttft": round(self.first_token, 2) if self.first_token is not None else None,
-                "seconds": round(total, 2), "tps": round(tokens / generating, 1) if tokens and generating > 0 else None,
-                "steps": self.steps, "stopped": self.stopped}
+        return {
+            "model": self.model,
+            "tokens": tokens,
+            "prompt_tokens": self.usage.get("prompt_tokens"),
+            "ttft": round(self.first_token, 2) if self.first_token is not None else None,
+            "seconds": round(total, 2),
+            "tps": round(tokens / generating, 1) if tokens and generating > 0 else None,
+            "steps": self.steps,
+            "stopped": self.stopped,
+        }
 
 
 def _sse(**event) -> str:
@@ -91,23 +100,33 @@ def _stop_asked(cid: str, reply: _Reply) -> bool:
 
 
 async def stream_reply(store: Store, cid: str, model: str, thinking: bool, web: bool):
-    messages = [{"role": "system", "content": system_prompt(web)}, *map(attachments.for_model, store.messages(cid))]
+    messages = [
+        {"role": "system", "content": system_prompt(web)},
+        *map(attachments.for_model, store.messages(cid)),
+    ]
     reply = _Reply(model)
     _stop_requested.discard(cid)
     try:
         for round_ in range(MAX_TOOL_ROUNDS + 1):
-            payload = {"model": model, "messages": messages, "chat_template_kwargs": {"enable_thinking": thinking}}
-            if web and round_ < MAX_TOOL_ROUNDS:   # 最后一轮不给工具，逼它用已经读到的内容作答
+            payload = {
+                "model": model,
+                "messages": messages,
+                "chat_template_kwargs": {"enable_thinking": thinking},
+            }
+            if web and round_ < MAX_TOOL_ROUNDS:  # 最后一轮不给工具，逼它用已经读到的内容作答
                 payload["tools"] = tools.TOOLS
             round_start = len(reply.content)
-            calls: dict[int, dict] = {}   # 模型这一轮要调用的工具，按 index 拼起来（参数是分片流过来的）
+            calls: dict[int, dict] = {}  # 模型这一轮要调用的工具，按 index 拼起来（参数是分片流过来的）
             async for chunk in omlx.chat_stream(payload):
                 if _stop_asked(cid, reply):
-                    break   # 退出后到 oMLX 的连接随之关闭，它那边也会停
+                    break  # 退出后到 oMLX 的连接随之关闭，它那边也会停
                 reply.usage = chunk.get("usage") or reply.usage
                 for choice in chunk.get("choices") or []:
                     delta = choice.get("delta") or {}
-                    for key, kind, parts in (("reasoning_content", "r", reply.reasoning), ("content", "c", reply.content)):
+                    for key, kind, parts in (
+                        ("reasoning_content", "r", reply.reasoning),
+                        ("content", "c", reply.content),
+                    ):
                         if delta.get(key):
                             if reply.first_token is None:
                                 reply.first_token = time.time() - reply.started
@@ -125,7 +144,7 @@ async def stream_reply(store: Store, cid: str, model: str, thinking: bool, web: 
                 yield event
             if reply.stopped:
                 break
-    except (asyncio.CancelledError, GeneratorExit):   # 浏览器断开了：存下已经生成的部分
+    except (asyncio.CancelledError, GeneratorExit):  # 浏览器断开了：存下已经生成的部分
         reply.stopped = True
         _save(store, cid, reply)
         raise
@@ -138,13 +157,27 @@ async def stream_reply(store: Store, cid: str, model: str, thinking: bool, web: 
         task.add_done_callback(_background.discard)
 
 
-async def _run_tools(cid: str, reply: _Reply, messages: list[dict], round_: int, round_start: int, calls: dict):
+async def _run_tools(
+    cid: str, reply: _Reply, messages: list[dict], round_: int, round_start: int, calls: dict
+):
     """执行模型这一轮要的工具，把调用和结果都补进 messages，过程推给浏览器。"""
     todo = [calls[i] for i in sorted(calls)]
     for i, call in enumerate(todo):
         call["id"] = call["id"] or f"call_{round_}_{i}"
-    messages.append({"role": "assistant", "content": "".join(reply.content[round_start:]) or None, "tool_calls": [
-        {"id": c["id"], "type": "function", "function": {"name": c["name"], "arguments": c["args"] or "{}"}} for c in todo]})
+    messages.append(
+        {
+            "role": "assistant",
+            "content": "".join(reply.content[round_start:]) or None,
+            "tool_calls": [
+                {
+                    "id": c["id"],
+                    "type": "function",
+                    "function": {"name": c["name"], "arguments": c["args"] or "{}"},
+                }
+                for c in todo
+            ],
+        }
+    )
     for call in todo:
         try:
             args = json.loads(call["args"] or "{}")
@@ -171,11 +204,21 @@ async def _auto_title(store: Store, cid: str, model: str) -> None:
         return
     if conv["title"] != store.default_title(first_user["content"]):
         return
-    excerpt = "\n".join(f"{'用户' if m['role'] == 'user' else '助手'}：{(m['content'] or '')[:400]}" for m in msgs[:2])
+    excerpt = "\n".join(
+        f"{'用户' if m['role'] == 'user' else '助手'}：{(m['content'] or '')[:400]}" for m in msgs[:2]
+    )
     try:
-        title = await omlx.chat_once(model, [
-            {"role": "system", "content": "给下面这段对话起一个标题。要求：不超过 12 个字，名词短语，不要标点，不要引号，不要解释，只输出标题本身。用对话的语言。"},
-            {"role": "user", "content": excerpt}], max_tokens=30)
+        title = await omlx.chat_once(
+            model,
+            [
+                {
+                    "role": "system",
+                    "content": "给下面这段对话起一个标题。要求：不超过 12 个字，名词短语，不要标点，不要引号，不要解释，只输出标题本身。用对话的语言。",
+                },
+                {"role": "user", "content": excerpt},
+            ],
+            max_tokens=30,
+        )
     except Exception:  # noqa: BLE001  起不了就保留原标题
         return
     title = title.strip().strip('"“”《》「」').split("\n")[0].strip()
@@ -184,7 +227,7 @@ async def _auto_title(store: Store, cid: str, model: str) -> None:
 
 
 # ---------- 上下文占用 ----------
-_token_cache: dict[tuple, int] = {}   # (模型, 消息标识…) → token 数；(模型, "max") → 上下文上限
+_token_cache: dict[tuple, int] = {}  # (模型, 消息标识…) → token 数；(模型, "max") → 上下文上限
 _FILLER = {"role": "user", "content": "x"}
 
 
@@ -212,10 +255,14 @@ async def context_usage(store: Store, model: str, cid: str | None, web: bool) ->
     try:
         if any(m["id"] == model and m["loaded"] for m in await omlx.models()):
             prompt = system_prompt(web)
-            out["system"] = await _message_tokens(model, ("sys", len(prompt)), {"role": "system", "content": prompt})
+            out["system"] = await _message_tokens(
+                model, ("sys", len(prompt)), {"role": "system", "content": prompt}
+            )
             for m in store.messages(cid) if cid else []:
-                key = ("msg", m["id"], len(m["content"]))   # 消息内容不变就不重算
-                out[m["role"]] += await _message_tokens(model, key, {"role": m["role"], "content": m["content"]})
+                key = ("msg", m["id"], len(m["content"]))  # 消息内容不变就不重算
+                out[m["role"]] += await _message_tokens(
+                    model, key, {"role": m["role"], "content": m["content"]}
+                )
             out["max"] = _token_cache.get((model, "max"), 0)
     except Exception as e:  # noqa: BLE001
         out["error"] = str(e)

@@ -3,6 +3,7 @@
 oMLX 是一个本机 HTTP 服务（默认 127.0.0.1:8000），提供 OpenAI 兼容接口和自己的管理接口。
 所有请求都带 API key（~/.omlx/api_key，安装脚本生成）。
 """
+
 import asyncio
 import contextlib
 import json
@@ -48,20 +49,34 @@ async def status() -> dict:
 async def models() -> list[dict]:
     """oMLX 扫到的所有模型，以及各自在不在内存、多大、加载要多久。"""
     data = await _call("/v1/models/status", timeout=10)
-    per_gb = data.get("load_seconds_per_gb_estimate") or 0.7   # oMLX 自己量出来的加载速度（秒/GB）
+    per_gb = data.get("load_seconds_per_gb_estimate") or 0.7  # oMLX 自己量出来的加载速度（秒/GB）
     out = []
     for m in data.get("models", []):
         size = m.get("actual_size") or m.get("estimated_size") or 0
-        out.append({"id": m["id"], "loaded": bool(m.get("loaded")), "loading": bool(m.get("is_loading")), "size": size,
-                    "loading_since": m.get("loading_started_at"), "load_seconds": round(per_gb * size / 1073741824),
-                    "last_access": m.get("last_access"), "context": m.get("max_context_window")})
+        out.append(
+            {
+                "id": m["id"],
+                "loaded": bool(m.get("loaded")),
+                "loading": bool(m.get("is_loading")),
+                "size": size,
+                "loading_since": m.get("loading_started_at"),
+                "load_seconds": round(per_gb * size / 1073741824),
+                "last_access": m.get("last_access"),
+                "context": m.get("max_context_window"),
+            }
+        )
     return out
 
 
 def idle_timeout() -> int | None:
     """模型闲置多少秒后 oMLX 自动把它卸掉；没设就是 None（不卸）。"""
     try:
-        return json.loads((config.OMLX_HOME / "settings.json").read_text()).get("idle_timeout", {}).get("idle_timeout_seconds") or None
+        return (
+            json.loads((config.OMLX_HOME / "settings.json").read_text())
+            .get("idle_timeout", {})
+            .get("idle_timeout_seconds")
+            or None
+        )
     except Exception:  # noqa: BLE001
         return None
 
@@ -87,8 +102,10 @@ async def restart() -> None:
         before = (await status()).get("uptime_seconds", 0)
     except Exception:  # noqa: BLE001
         before = None
-    for cmd in (["launchctl", "kickstart", "-k", f"gui/{os.getuid()}/sh.brew.omlx"],
-                ["brew", "services", "restart", "jundot/omlx/omlx"]):
+    for cmd in (
+        ["launchctl", "kickstart", "-k", f"gui/{os.getuid()}/sh.brew.omlx"],
+        ["brew", "services", "restart", "jundot/omlx/omlx"],
+    ):
         r = await asyncio.to_thread(subprocess.run, cmd, capture_output=True, text=True)
         if r.returncode == 0:
             break
@@ -108,18 +125,30 @@ async def restart() -> None:
 
 async def chat_once(model: str, messages: list[dict], max_tokens: int = 40) -> str:
     """不流式，拿一个短回答（起标题这类小活）。"""
-    data = await _call("/v1/chat/completions", {
-        "model": model, "messages": messages, "max_tokens": max_tokens, "stream": False,
-        "chat_template_kwargs": {"enable_thinking": False}}, timeout=60)
+    data = await _call(
+        "/v1/chat/completions",
+        {
+            "model": model,
+            "messages": messages,
+            "max_tokens": max_tokens,
+            "stream": False,
+            "chat_template_kwargs": {"enable_thinking": False},
+        },
+        timeout=60,
+    )
     return ((data.get("choices") or [{}])[0].get("message") or {}).get("content") or ""
 
 
 async def chat_stream(payload: dict) -> AsyncIterator[dict]:
     """逐块产出 oMLX 的 SSE 数据块（已解析成 dict）。"""
     payload = {**payload, "stream": True, "stream_options": {"include_usage": True}}
-    timeout = httpx.Timeout(connect=10, read=None, write=30, pool=10)   # 不限读超时：加载大模型时首字可能要等很久
-    async with (httpx.AsyncClient(base_url=config.OMLX_URL, timeout=timeout, headers=_headers()) as c,
-                c.stream("POST", "/v1/chat/completions", json=payload) as r):
+    timeout = httpx.Timeout(
+        connect=10, read=None, write=30, pool=10
+    )  # 不限读超时：加载大模型时首字可能要等很久
+    async with (
+        httpx.AsyncClient(base_url=config.OMLX_URL, timeout=timeout, headers=_headers()) as c,
+        c.stream("POST", "/v1/chat/completions", json=payload) as r,
+    ):
         if r.status_code != 200:
             raise RuntimeError(f"oMLX {r.status_code}: {(await r.aread()).decode(errors='replace')[:300]}")
         async for line in r.aiter_lines():
