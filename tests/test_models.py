@@ -134,12 +134,30 @@ async def test_use_unloads_others(monkeypatch):
         await M.use("zzz")
 
 
-def test_estimate_gb():
-    assert M.estimate_gb("mlx-community/Qwen3.6-35B-A3B-4bit") == 19.2
-    assert M.estimate_gb("mlx-community/Qwen3-8B-4bit") == 4.4
-    assert M.estimate_gb("mlx-community/Llama-3.2-3B-Instruct-bf16") == 6.6
-    assert M.estimate_gb("mlx-community/whisper-large") is None
-    assert M.estimate_gb("mlx-community/Mistral-Nemo-4bit") is None  # 4bit 不是 4B
+async def test_start_pull_downloads_then_loads(monkeypatch):
+    def fake_pull(repo_id, name, progress):
+        progress(5, 10)
+        return {"id": name, "size": 10, "skipped": False}
+
+    loaded = []
+
+    async def fake_rescan(reload):
+        loaded.append("rescan")
+
+    async def fake_use(name):
+        loaded.append(name)
+
+    monkeypatch.setattr(M, "pull", fake_pull)
+    monkeypatch.setattr(M, "rescan", fake_rescan)
+    monkeypatch.setattr(M, "use", fake_use)
+    monkeypatch.setattr(M, "_pull", {"state": "idle"})
+    assert (await M.start_pull("org/My-Model-4bit"))["state"] == "running"
+    with pytest.raises(M.ModelError, match="正在下载"):
+        await M.start_pull("org/Other")
+    await M._pull_task
+    s = M.pull_status()
+    assert s["state"] == "done" and s["loaded"] and s["done"] == 5 and s["total"] == 10
+    assert loaded == ["rescan", "my-model"]
 
 
 def test_link_lmstudio(tmp_path, monkeypatch):

@@ -24,7 +24,7 @@ from fastapi.responses import FileResponse, HTMLResponse, JSONResponse, Redirect
 from pydantic import BaseModel
 
 from .. import config, sysinfo
-from ..engine import calls, models, omlx
+from ..engine import calls, hub, models, omlx
 from . import attachments, auth, chat, net
 from .attachments import Attachment
 from .store import Store
@@ -188,7 +188,7 @@ async def context(model: str, cid: str | None = None, web: bool = False):
 # ---------- 模型 ----------
 @app.post("/api/models/pull")
 async def start_pull(body: dict):
-    return models.start_pull(str(body.get("repo", "")), body.get("name"))
+    return await models.start_pull(str(body.get("repo", "")), body.get("name"))
 
 
 @app.get("/api/models/pull")
@@ -198,15 +198,15 @@ async def pull_status():
 
 @app.get("/api/models/search")
 async def search_hub(q: str = ""):
-    return await _hub(models.search_hub, q) if q.strip() else []
+    return await _ask_hub(hub.search, q) if q.strip() else []
 
 
 @app.get("/api/models/recommend")
 async def recommend():
-    return await _hub(models.recommend)
+    return await _ask_hub(hub.recommend)
 
 
-async def _hub(fn, *args):
+async def _ask_hub(fn, *args):
     try:
         return await asyncio.to_thread(fn, *args)
     except Exception as e:  # noqa: BLE001

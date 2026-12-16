@@ -60,7 +60,8 @@ src/homellm/
   sysinfo.py        内存
   engine/           推理引擎这一侧（命令行和网页都用）
     omlx.py           oMLX 客户端：状态、模型、加载卸载、重启、聊天
-    models.py         模型文件：下载、软链 LM Studio、删除、让 oMLX 重扫、HuggingFace 搜索
+    models.py         模型文件：下载、软链 LM Studio、删除、让 oMLX 重扫
+    hub.py            在 HuggingFace 上搜索、推荐模型，按名字估算大小
     calls.py          最近调用（解析 oMLX 日志）
   web/              网页（只有 homellm serve 用）
     server.py         入口：门禁中间件 + 很薄的路由，具体的事交给下面这些
