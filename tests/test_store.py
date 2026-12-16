@@ -1,4 +1,4 @@
-from homellm.store import Store
+from homellm.web.store import Store
 
 
 def test_conversation_roundtrip(tmp_path):
@@ -19,12 +19,16 @@ def test_conversation_roundtrip(tmp_path):
 
 def test_pin_rename_archive_and_migration(tmp_path):
     import sqlite3
+
     # 老库：没有 pinned / archived 列
     old = tmp_path / "old.db"
     con = sqlite3.connect(old)
-    con.execute("CREATE TABLE conversations (id TEXT PRIMARY KEY, title TEXT NOT NULL, model TEXT, created REAL NOT NULL, updated REAL NOT NULL)")
+    con.execute(
+        "CREATE TABLE conversations (id TEXT PRIMARY KEY, title TEXT NOT NULL, model TEXT, created REAL NOT NULL, updated REAL NOT NULL)"
+    )
     con.execute("INSERT INTO conversations VALUES ('a','旧的',NULL,1,1)")
-    con.commit(); con.close()
+    con.commit()
+    con.close()
     s = Store(old)
     assert s.list_conversations()[0]["pinned"] == 0
     b = s.create_conversation()

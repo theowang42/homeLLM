@@ -1,0 +1,98 @@
+<!doctype html>
+<html lang="zh-CN">
+<head>
+<meta charset="utf-8">
+<meta name="viewport" content="width=device-width, initial-scale=1, viewport-fit=cover">
+<title>homeLLM</title>
+<link rel="icon" href="/icon.png">
+<link rel="apple-touch-icon" href="/icon.png">
+<link rel="stylesheet" href="/app.css">
+</head>
+<body>
+<div class="scrim" id="scrim"></div>
+<div class="zoom" id="zoom"></div>
+<div class="app">
+  <aside class="side">
+    <h1><img src="/icon.png" alt="">homeLLM</h1>
+    <button class="newbtn" id="newConv"><svg class="icon" viewBox="0 0 24 24"><path d="M12 20h9M16.5 3.5a2.1 2.1 0 0 1 3 3L7 19l-4 1 1-4Z"/></svg>新对话</button>
+    <div class="list" id="convs"></div>
+  </aside>
+  <div class="right">
+    <div class="topbar">
+      <button class="ib" id="openSide" title="收起 / 展开对话栏"><svg class="icon" viewBox="0 0 24 24"><rect x="3" y="4" width="18" height="16" rx="2.5"/><path d="M9.5 4v16"/></svg></button>
+      <div class="title" id="convTitle">homeLLM</div>
+      <button class="ib" id="openModels" title="模型管理"><svg class="icon" viewBox="0 0 24 24"><path d="M12 3l8 4.5v9L12 21l-8-4.5v-9L12 3zM4 7.5l8 4.5 8-4.5M12 12v9"/></svg></button>
+      <button class="ib" id="openWeb" title="内置浏览器"><svg class="icon" viewBox="0 0 24 24"><circle cx="12" cy="12" r="9"/><path d="M3 12h18M12 3a14 14 0 0 1 0 18M12 3a14 14 0 0 0 0 18"/></svg></button>
+      <button class="ib" id="openPanel" title="收起 / 展开状态栏"><svg class="icon" viewBox="0 0 24 24"><rect x="3" y="4" width="18" height="16" rx="2.5"/><path d="M7.5 9h2M11.5 9h5M7.5 12h2M11.5 12h5M7.5 15h2M11.5 15h5"/></svg></button>
+    </div>
+    <div class="content">
+      <main class="main blank">
+        <div class="scroll" id="scroll">
+          <div class="hello" id="hello"><img src="/icon.png" alt=""><h2>今天想聊什么？</h2><span class="tag" id="helloSub">…</span></div>
+          <div class="thread" id="msgs"></div>
+        </div>
+        <div class="composer"><div class="box">
+          <div class="editing" id="editing" hidden><span>正在编辑一条消息，发送后它之后的内容会被替换</span><button class="btn" id="editCancel">取消</button></div>
+          <div class="atts" id="atts"></div>
+          <textarea id="text" rows="1" placeholder="给模型发消息…"></textarea>
+          <div class="row">
+            <button class="ib" id="attach" title="添加图片或文件"><svg class="icon" viewBox="0 0 24 24"><path d="M21 12.5l-8.5 8.5a6 6 0 0 1-8.5-8.5l9-9a4 4 0 0 1 5.7 5.7l-9 9a2 2 0 0 1-2.8-2.8l8.3-8.3"/></svg></button>
+            <input type="file" id="file" multiple hidden accept="image/*,.txt,.md,.py,.js,.ts,.json,.csv,.html,.css,.sh,.yaml,.yml,.toml,.log,.xml,.sql,.go,.rs,.java,.c,.cpp,.h,.swift,.rb">
+            <div class="picker" id="picker"><div class="cur" id="pickCur"></div></div>
+            <label class="chip" title="先想一想再回答"><input type="checkbox" id="think" hidden><svg class="icon" viewBox="0 0 24 24"><path d="M9 18h6M10 21h4M12 3a6 6 0 0 0-3.5 10.9c.6.5 1 1.2 1 2.1h5c0-.9.4-1.6 1-2.1A6 6 0 0 0 12 3Z"/></svg><span>思考</span></label>
+            <label class="chip" title="可以搜索和读网页"><input type="checkbox" id="web" hidden><svg class="icon" viewBox="0 0 24 24"><circle cx="12" cy="12" r="9"/><path d="M3 12h18M12 3a14 14 0 0 1 0 18M12 3a14 14 0 0 0 0 18"/></svg><span>联网</span></label>
+            <span class="live" id="live"></span>
+            <button class="send" id="send" title="发送"></button>
+          </div>
+        </div></div>
+      </main>
+
+      <aside class="panel">
+        <div class="card open" data-card="models"><div class="h"><span class="chev"></span>模型<span class="sum" id="mdlSum"></span></div>
+          <div class="body"><div id="models"></div><div class="row two"><span class="hint" id="idleNote"></span><a href="#" id="toModels">下载和删除</a></div></div></div>
+        <div class="card" data-card="svc"><div class="h"><span class="chev"></span>服务<span class="sum" id="svc">…</span></div>
+          <div class="body">
+            <div class="row two"><span>版本</span><span class="v" id="ver">—</span></div>
+            <div class="row two"><span>累计请求</span><span class="v" id="reqs">—</span></div>
+            <div class="row two"><span>平均速度</span><span class="v" id="avg">—</span></div>
+            <div class="row two"><span title="关掉后只有本机和 Tailscale 能打开这个网页（Tailscale 自带加密）。不影响 oMLX 的 API 端口">局域网访问 ⓘ</span><span class="sw" id="lanSw"></span></div>
+            <div class="row two"><span>手机登录密码</span><span class="v" id="pwRow"><a href="#" id="pwShow">显示</a></span></div>
+            <div class="row two"><span class="hint" id="omlxRestartMsg"></span><button class="btn" id="omlxRestart">重启 oMLX</button></div>
+          </div></div>
+        <div class="card open" data-card="ctx"><div class="h"><span class="chev"></span>上下文<span class="sum" id="ctxSum">—</span></div><div class="body" id="ctxBody"></div></div>
+        <div class="card open" data-card="mem"><div class="h"><span class="chev"></span>内存<span class="sum" id="memSum">—</span></div><div class="body" id="memBody"></div></div>
+        <div class="card" data-card="calls"><div class="h"><span class="chev"></span>最近调用<span class="sum" id="callsSum"></span></div><div class="body" id="calls"></div></div>
+      </aside>
+
+      <aside class="mpane">
+        <div class="mhd"><b>模型管理</b><span class="hint" id="mSum"></span><button class="ib" id="mClose" title="关闭"><svg class="icon" viewBox="0 0 24 24"><path d="M6 6l12 12M18 6L6 18"/></svg></button></div>
+        <div class="mbody" id="mBody">
+          <div class="msec">已安装</div>
+          <div id="mList"></div>
+          <div class="msec">下载新模型</div>
+          <div class="dl"><input class="field" id="mSearch" placeholder="搜索，如 qwen3 4bit，或直接贴仓库名" spellcheck="false"><button class="btn go" id="mSearchBtn">搜索</button></div>
+          <div class="prog" id="pullProg" hidden></div>
+          <div id="mResults"></div>
+          <div id="mReco"></div>
+          <p class="msec">来源 HuggingFace，默认只找 MLX 格式。大小是按名字估算的；下载前会检查磁盘空间。</p>
+        </div>
+      </aside>
+
+      <aside class="browser">
+        <div class="bbar">
+          <button class="ib" id="bBack" disabled title="后退"><svg class="icon" viewBox="0 0 24 24"><path d="M15 6l-6 6 6 6"/></svg></button>
+          <button class="ib" id="bFwd" disabled title="前进"><svg class="icon" viewBox="0 0 24 24"><path d="M9 6l6 6-6 6"/></svg></button>
+          <input class="field" id="bUrl" placeholder="输入网址，回车打开" spellcheck="false">
+          <button class="ib" id="bExt" title="在新标签页打开"><svg class="icon" viewBox="0 0 24 24"><path d="M14 4h6v6M20 4l-9 9M19 14v5a1 1 0 0 1-1 1H5a1 1 0 0 1-1-1V6a1 1 0 0 1 1-1h5"/></svg></button>
+          <button class="ib" id="bClose" title="关闭"><svg class="icon" viewBox="0 0 24 24"><path d="M6 6l12 12M18 6L6 18"/></svg></button>
+        </div>
+        <div class="bempty">点聊天里的链接，或在上面输入网址</div>
+        <!-- 不给 allow-same-origin：网页里的脚本拿不到本站的登录状态 -->
+        <iframe id="bFrame" title="内置浏览器" referrerpolicy="no-referrer" sandbox="allow-scripts allow-forms allow-popups"></iframe>
+      </aside>
+    </div>
+  </div>
+</div>
+<script type="module" src="/js/main.js"></script>
+</body>
+</html>

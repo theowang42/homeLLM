@@ -1,9 +1,12 @@
-"""模型管理：列出、下载、加载、删除。
+"""模型管理：列出、下载、软链、加载、删除。在 HuggingFace 上找模型在 hub.py。
 
 模型放在 ~/.omlx/models/<名字>/，一个目录一个模型，oMLX 按目录名当模型 id。
-下载走 huggingface_hub（断点续传是现成的）。
+下载走 huggingface_hub（断点续传是现成的）。oMLX 只在启动时扫目录，
+所以硬盘上的模型变了之后要 rescan()。
 """
+
 import asyncio
+import contextlib
 import json
 import re
 import shutil
@@ -13,16 +16,14 @@ from pathlib import Path
 
 import httpx
 
-from . import omlx, sysinfo
+from .. import config
+from . import omlx
 
-MODELS_DIR = omlx.OMLX_HOME / "models"
 TRASH = Path.home() / ".Trash"
+LMSTUDIO_DIR = Path.home() / ".lmstudio" / "models"
 WEIGHT_PATTERNS = ["*.json", "*.safetensors", "*.txt", "*.model", "*.tiktoken", "*.jinja", "*.py"]
+# 起本地名字时去掉的后缀（量化位数、格式），后面的 \b 免得把 -4bits 之类截一半
 _SUFFIX = re.compile(r"-(mlx|4bit|8bit|6bit|3bit|bf16|fp16)\b", re.I)
-# 不是聊天模型的：嵌入、语音、图像生成、重排
-_NOT_CHAT = re.compile(r"embed|whisper|tts|chatterbox|rerank|clip|parakeet|flux|stable-diffusion|sdxl|bert|wav2vec|voice|speech|kokoro|qwen-image|dwq", re.I)
-_PARAMS = re.compile(r"(\d+(?:\.\d+)?)B(?![a-z])", re.I)   # 35B；后面不能跟字母，免得把 4bit 认成 4B
-_BITS = re.compile(r"(\d)bit|q(\d)", re.I)
 
 
 class ModelError(Exception):
@@ -31,7 +32,7 @@ class ModelError(Exception):
 
 # ---------- 名字和目录 ----------
 def name_for(repo_id: str) -> str:
-    """mlx-community/Qwen3.6-35B-A3B-4bit → qwen3.6-35b-a3b。用户可以自己指定别的。"""
+    """mlx-community/Qwen4-35B-A3B-4bit → qwen4-35b-a3b。用户可以自己指定别的。"""
     return _SUFFIX.sub("", repo_id.rstrip("/").split("/")[-1]).lower().strip("-") or "model"
 
 
@@ -42,12 +43,16 @@ def valid_name(name: str) -> bool:
 def model_dir(name: str) -> Path:
     if not valid_name(name):
         raise ModelError(f"名字不合法：{name}（只能小写字母、数字、. _ -）")
-    return MODELS_DIR / name
+    return config.MODELS_DIR / name
 
 
 def is_complete(path: Path) -> bool:
     """config.json 在，且至少一个权重文件，且没有下载到一半的 .incomplete。"""
-    return (path / "config.json").is_file() and any(path.glob("*.safetensors")) and not any(path.rglob("*.incomplete"))
+    return (
+        (path / "config.json").is_file()
+        and any(path.glob("*.safetensors"))
+        and not any(path.rglob("*.incomplete"))
+    )
 
 
 def dir_size(path: Path) -> int:
@@ -56,9 +61,18 @@ def dir_size(path: Path) -> int:
 
 def local_models() -> list[dict]:
     """硬盘上的模型（不问 oMLX），给 oMLX 没起来时用。"""
-    dirs = sorted(MODELS_DIR.iterdir()) if MODELS_DIR.is_dir() else []
-    return [{"id": p.name, "path": str(p.resolve()), "link": p.is_symlink(), "complete": is_complete(p), "size": dir_size(p)}
-            for p in dirs if p.is_dir() and not p.name.startswith(".")]
+    dirs = sorted(config.MODELS_DIR.iterdir()) if config.MODELS_DIR.is_dir() else []
+    return [
+        {
+            "id": p.name,
+            "path": str(p.resolve()),
+            "link": p.is_symlink(),
+            "complete": is_complete(p),
+            "size": dir_size(p),
+        }
+        for p in dirs
+        if p.is_dir() and not p.name.startswith(".")
+    ]
 
 
 # ---------- 下载 ----------
@@ -69,15 +83,17 @@ def repo_size(repo_id: str) -> tuple[int, list[str]]:
 
     try:
         files = HfApi().model_info(repo_id, files_metadata=True).siblings or []
-    except RepositoryNotFoundError:
-        raise ModelError(f"HuggingFace 上没有 {repo_id}（私有仓库要先 hf auth login）")
+    except RepositoryNotFoundError as e:
+        raise ModelError(f"HuggingFace 上没有 {repo_id}（私有仓库要先 hf auth login）") from e
     except HfHubHTTPError as e:
-        raise ModelError(f"查询 {repo_id} 失败：{e}")
+        raise ModelError(f"查询 {repo_id} 失败：{e}") from e
     wanted = [f for f in files if any(Path(f.rfilename).match(p) for p in WEIGHT_PATTERNS)]
     return sum(f.size or 0 for f in wanted), [f.rfilename for f in files]
 
 
-def check_disk(need: int, path: Path = MODELS_DIR) -> None:
+def check_disk(need: int, path: Path | None = None) -> None:
+    """剩余空间至少要比 need 多 5%，不然不下。"""
+    path = path or config.MODELS_DIR
     path.mkdir(parents=True, exist_ok=True)
     free = shutil.disk_usage(path).free
     if need and free < need * 1.05:
@@ -86,7 +102,7 @@ def check_disk(need: int, path: Path = MODELS_DIR) -> None:
 
 def _target(repo_id: str, name: str | None) -> tuple[str, Path]:
     if not repo_id or "/" not in repo_id:
-        raise ModelError("要给 HuggingFace 仓库名，形如 mlx-community/Qwen3.6-35B-A3B-4bit")
+        raise ModelError("要给 HuggingFace 仓库名，形如 mlx-community/Qwen4-35B-A3B-4bit")
     name = name or name_for(repo_id)
     return name, model_dir(name)
 
@@ -103,6 +119,7 @@ def _tqdm(progress):
             super().update(n)
             if progress and self.unit == "B" and self.total:  # "Fetching" 那条数的是文件，不看
                 progress(int(self.n), int(self.total))
+
     return Bar
 
 
@@ -115,24 +132,51 @@ def pull(repo_id: str, name: str | None = None, quiet: bool = False, progress=No
         raise ModelError(f"{name} 是一个软链接（指向 {dest.resolve()}），换个名字：--name xxx")
     need, files = repo_size(repo_id)
     if not any(f.endswith(".safetensors") for f in files):
-        raise ModelError(f"{repo_id} 里没有 safetensors 权重，可能不是 MLX 模型（找 mlx-community/ 下的版本）")
+        raise ModelError(
+            f"{repo_id} 里没有 safetensors 权重，可能不是 MLX 模型（找 mlx-community/ 下的版本）"
+        )
     check_disk(max(0, need - (dir_size(dest) if dest.exists() else 0)))
     if progress:
         progress(0, need)
 
     from huggingface_hub import snapshot_download
-    snapshot_download(repo_id, local_dir=dest, allow_patterns=WEIGHT_PATTERNS, max_workers=4,
-                      tqdm_class=_tqdm(progress) if quiet or progress else None)
+
+    snapshot_download(
+        repo_id,
+        local_dir=dest,
+        allow_patterns=WEIGHT_PATTERNS,
+        max_workers=4,
+        tqdm_class=_tqdm(progress) if quiet or progress else None,
+    )
     if not is_complete(dest):
         raise ModelError(f"下载完了但目录不完整：{dest}，再跑一次试试")
-    (dest / ".homellm.json").write_text(json.dumps(
-        {"repo": repo_id, "pulled": time.strftime("%Y-%m-%d %H:%M")}, ensure_ascii=False))
+    (dest / ".homellm.json").write_text(
+        json.dumps({"repo": repo_id, "pulled": time.strftime("%Y-%m-%d %H:%M")}, ensure_ascii=False)
+    )
     return {"id": name, "path": str(dest), "size": dir_size(dest), "skipped": False}
 
 
-# ---------- 网页里下载：后台线程 + 进度 ----------
+def link_lmstudio(source: Path | None = None) -> list[str]:
+    """把 LM Studio 已下载的 MLX 模型软链进来，不重复占硬盘。已经链过的（不管叫什么名）跳过。
+    LM Studio 的目录结构是 <作者>/<模型>/，名字和 pull 一样按 name_for 起。返回新链上的名字。"""
+    source = source or LMSTUDIO_DIR
+    config.MODELS_DIR.mkdir(parents=True, exist_ok=True)
+    linked_to = {p.resolve() for p in config.MODELS_DIR.iterdir() if p.is_symlink()}
+    added = []
+    for d in sorted(source.glob("*/*/")):
+        dest = config.MODELS_DIR / name_for(d.name)
+        fresh = valid_name(dest.name) and not dest.exists() and not dest.is_symlink()
+        if not (d / "config.json").is_file() or d.resolve() in linked_to or not fresh:
+            continue
+        dest.symlink_to(d.resolve())
+        added.append(dest.name)
+    return added
+
+
+# ---------- 网页里下载：后台任务 + 进度 ----------
 _pull: dict = {"state": "idle"}  # idle | running | done | error
-_pull_lock = threading.Lock()
+_pull_lock = threading.Lock()  # 进度在下载线程里写，网页在事件循环里读
+_pull_task: asyncio.Task | None = None  # 留着引用，任务才不会被垃圾回收
 
 
 def pull_status(**change) -> dict:
@@ -141,33 +185,35 @@ def pull_status(**change) -> dict:
         return dict(_pull)
 
 
-def start_pull(repo_id: str, name: str | None = None) -> dict:
-    """起一个后台线程下载，同一时间只允许一个。下完让 oMLX 扫到它并加载进内存，马上能聊。"""
+async def start_pull(repo_id: str, name: str | None = None) -> dict:
+    """在后台开始下载，马上返回；同一时间只允许一个。进度用 pull_status() 查。"""
+    global _pull_task
     name, _ = _target(repo_id, name)
     with _pull_lock:
         if _pull["state"] == "running":
             raise ModelError(f"正在下载 {_pull['repo']}，等它完成")
         _pull.clear()
         _pull.update(state="running", repo=repo_id, id=name, done=0, total=0, started=time.time())
+    _pull_task = asyncio.create_task(_pull_and_load(repo_id, name))
+    return pull_status()
 
-    async def scan_and_load():
+
+async def _pull_and_load(repo_id: str, name: str) -> None:
+    """下载放到线程里（huggingface_hub 是同步的），下完让 oMLX 扫到它并加载进内存，马上能聊。"""
+    try:
+        r = await asyncio.to_thread(
+            pull, repo_id, name, progress=lambda done, total: pull_status(done=done, total=total)
+        )
+    except Exception as e:  # noqa: BLE001
+        pull_status(state="error", error=str(e))
+        return
+    note = ""
+    try:
         await rescan(reload=False)
         await use(name)
-
-    def run():
-        try:
-            r = pull(repo_id, name, progress=lambda done, total: pull_status(done=done, total=total))
-            note = ""
-            try:
-                asyncio.run(scan_and_load())
-            except Exception as e:  # noqa: BLE001
-                note = f"没能自动加载：{e}"
-            pull_status(state="done", skipped=r["skipped"], size=r["size"], loaded=not note, note=note)
-        except Exception as e:  # noqa: BLE001
-            pull_status(state="error", error=str(e))
-
-    threading.Thread(target=run, daemon=True).start()
-    return pull_status()
+    except Exception as e:  # noqa: BLE001
+        note = f"没能自动加载：{e}"
+    pull_status(state="done", skipped=r["skipped"], size=r["size"], loaded=not note, note=note)
 
 
 # ---------- 让 oMLX 重新扫描 ----------
@@ -181,8 +227,11 @@ async def rescan(reload: bool = True) -> str:
     how = "restart"
     try:
         async with httpx.AsyncClient(timeout=30) as c:
-            r = await c.post(omlx.OMLX_URL + "/admin/api/login", json={"api_key": omlx.api_key()})
-            if r.status_code == 200 and (await c.post(omlx.OMLX_URL + "/admin/api/reload")).status_code == 200:
+            r = await c.post(config.OMLX_URL + "/admin/api/login", json={"api_key": omlx.api_key()})
+            if (
+                r.status_code == 200
+                and (await c.post(config.OMLX_URL + "/admin/api/reload")).status_code == 200
+            ):
                 how = "reload"
     except httpx.HTTPError:
         pass
@@ -190,12 +239,10 @@ async def rescan(reload: bool = True) -> str:
         try:
             await omlx.restart()
         except RuntimeError as e:
-            raise ModelError(str(e))
+            raise ModelError(str(e)) from e
     for mid in was_loaded:
-        try:
+        with contextlib.suppress(Exception):  # 某个加载不回来不影响别的
             await omlx.load(mid)
-        except Exception:  # noqa: BLE001
-            pass
     return how
 
 
@@ -213,7 +260,11 @@ async def use(name: str, keep_others: bool = False) -> dict:
     t0 = time.time()
     if not ms[name]["loaded"]:
         await omlx.load(name)
-    return {"id": name, "seconds": round(time.time() - t0, 1) if not ms[name]["loaded"] else 0.0, "unloaded": others}
+    return {
+        "id": name,
+        "seconds": round(time.time() - t0, 1) if not ms[name]["loaded"] else 0.0,
+        "unloaded": others,
+    }
 
 
 async def unload(name: str) -> None:
@@ -229,10 +280,8 @@ async def rm(name: str) -> dict:
     p = model_dir(name)
     if not p.exists() and not p.is_symlink():
         raise ModelError(f"硬盘上没有 {name}")
-    try:
+    with contextlib.suppress(Exception):  # oMLX 没起来也照删
         await unload(name)
-    except Exception:  # noqa: BLE001  oMLX 没起来也照删
-        pass
     if p.is_symlink():
         target = p.resolve()
         p.unlink()
@@ -241,42 +290,3 @@ async def rm(name: str) -> dict:
     dest = TRASH / f"{name}-{time.strftime('%Y%m%d-%H%M%S')}"
     shutil.move(str(p), dest)
     return {"id": name, "how": "trashed", "target": str(dest)}
-
-
-# ---------- 在 HuggingFace 上找模型 ----------
-def estimate_gb(repo_id: str) -> float | None:
-    """从名字估模型占内存：参数量 × 每参数字节数 × 1.1。35B-A3B-4bit → 约 20 GB。只是估算。"""
-    name = repo_id.split("/")[-1]
-    params, bits = _PARAMS.search(name), _BITS.search(name)
-    if not params:
-        return None
-    return round(float(params.group(1)) * int(bits.group(1) or bits.group(2) if bits else 16) / 8 * 1.1, 1)
-
-
-def _hub(**query) -> list[dict]:
-    """查 HuggingFace，去掉不是聊天模型的，标上估算大小和这台机器装不装得下。"""
-    from huggingface_hub import HfApi
-    ram = sysinfo.memory()["total"] / 1073741824
-    out = []
-    for m in HfApi().list_models(sort="downloads", **query):
-        if _NOT_CHAT.search(m.id):
-            continue
-        est = estimate_gb(m.id)
-        note = ("大小未知" if est is None else f"太大，{int(ram)} GB 机器放不下" if est > ram * 0.7
-                else "能跑，但别同时开别的大模型" if est > ram * 0.45 else "")
-        out.append({"id": m.id, "downloads": m.downloads or 0, "est_gb": est, "fits": est is not None and est <= ram * 0.7,
-                    "note": note, "local_id": name_for(m.id)})
-    return out
-
-
-def search_hub(query: str, limit: int = 12) -> list[dict]:
-    """默认只找 MLX 格式；写成 作者/关键词 就在那个作者名下搜。"""
-    author, slash, rest = query.strip().partition("/")
-    return _hub(author=author, search=rest, limit=limit) if slash else _hub(search=author, filter="mlx", limit=limit)
-
-
-def recommend(limit: int = 8) -> list[dict]:
-    """推荐：mlx-community 里下载最多的 4bit 模型，去掉装不下的。"""
-    found = {m["id"]: m for q in ("4bit", "A3B-4bit", "8B-4bit", "Instruct-4bit")
-             for m in _hub(author="mlx-community", search=q, limit=30) if m["fits"]}
-    return sorted(found.values(), key=lambda m: -m["downloads"])[:limit]

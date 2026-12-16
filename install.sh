@@ -2,9 +2,11 @@
 # homeLLM 一键安装：把一台 Apple Silicon Mac 变成家庭大模型服务器。
 # 用法：curl -fsSL https://raw.githubusercontent.com/theowang42/homeLLM/main/install.sh | bash
 # 可重复运行；每一步已经做过就跳过。
+# 可调：OMLX_HOST（默认 0.0.0.0）、OMLX_PORT（默认 8000）、HOMELLM_PORT（网页，默认 8090）
 set -euo pipefail
 
 REPO="${HOMELLM_REPO:-https://github.com/theowang42/homeLLM}"
+OMLX_HOST="${OMLX_HOST:-0.0.0.0}"   # oMLX 的 API 默认局域网可用；只想本机用就 OMLX_HOST=127.0.0.1
 OMLX_PORT="${OMLX_PORT:-8000}"
 WEB_PORT="${HOMELLM_PORT:-8090}"
 OMLX_HOME="$HOME/.omlx"
@@ -35,59 +37,7 @@ if ! command -v omlx >/dev/null 2>&1; then
 fi
 ok "oMLX $(omlx --version 2>/dev/null | awk '{print $NF}')"
 
-# ---------- 3. 模型目录 ----------
-mkdir -p "$OMLX_HOME/models"
-# 已经有 LM Studio 的模型就软链进来，不重复下载
-if [ -d "$HOME/.lmstudio/models" ]; then
-  for d in "$HOME"/.lmstudio/models/*/*/; do
-    [ -f "$d/config.json" ] || continue
-    # 这个模型已经链过（不管叫什么名）就跳过
-    already=0
-    for l in "$OMLX_HOME"/models/*; do
-      [ -L "$l" ] && [ "$(readlink "$l")" = "${d%/}" ] && already=1 && break
-    done
-    [ "$already" = 1 ] && continue
-    name="$(basename "$d" | tr '[:upper:]' '[:lower:]' | sed -E 's/-(mlx|4bit|8bit|bf16)//g')"
-    [ -e "$OMLX_HOME/models/$name" ] || ln -s "${d%/}" "$OMLX_HOME/models/$name"
-  done
-fi
-MODEL_COUNT=$(find "$OMLX_HOME/models" -maxdepth 1 -mindepth 1 \( -type d -o -type l \) | wc -l | tr -d ' ')
-ok "模型目录 $OMLX_HOME/models（$MODEL_COUNT 个模型）"
-
-# ---------- 4. oMLX 配置：局域网可访问 + API key ----------
-if [ ! -s "$OMLX_HOME/api_key" ]; then
-  umask 077; openssl rand -hex 24 > "$OMLX_HOME/api_key"; umask 022
-fi
-API_KEY="$(cat "$OMLX_HOME/api_key")"
-python3 - "$OMLX_HOME/settings.json" "$API_KEY" "$OMLX_PORT" <<'PY'
-import json, sys, os
-p, key, port = sys.argv[1], sys.argv[2], int(sys.argv[3])
-d = json.load(open(p)) if os.path.exists(p) else {}
-d.setdefault("server", {}).update({"host": "0.0.0.0", "port": port})
-d.setdefault("auth", {})["api_key"] = key
-d.setdefault("model", {}).setdefault("model_dir", os.path.expanduser("~/.omlx/models"))
-it = d.setdefault("idle_timeout", {})
-if not it.get("idle_timeout_seconds"):
-    it["idle_timeout_seconds"] = 1800   # 30 分钟没人用就自动卸载模型，别白占 20GB 内存
-json.dump(d, open(p, "w"), indent=2, ensure_ascii=False)
-PY
-ok "oMLX 绑 0.0.0.0:$OMLX_PORT，API key 在 $OMLX_HOME/api_key"
-
-# ---------- 5. oMLX 常驻 ----------
-healthy() { curl -sf -m 2 -H "Authorization: Bearer $API_KEY" "http://127.0.0.1:$OMLX_PORT/health" >/dev/null 2>&1; }
-if healthy; then
-  step "oMLX 已在跑，不重启"
-elif brew services list | grep -q '^omlx.*started'; then
-  brew services restart -q jundot/omlx/omlx >/dev/null
-else
-  brew services start -q jundot/omlx/omlx >/dev/null
-fi
-step "等 oMLX 起来"
-for _ in $(seq 1 60); do healthy && break; sleep 1; done
-healthy || die "oMLX 没起来，看日志：/opt/homebrew/var/log/omlx.log"
-ok "oMLX 已常驻（开机自启，崩了自动拉起）"
-
-# ---------- 6. homellm（网页 + 命令行）----------
+# ---------- 3. homellm（网页 + 命令行）----------
 if [ -f ./pyproject.toml ] && grep -q '^name = "homellm"' ./pyproject.toml; then
   step "从当前目录安装 homellm（可编辑）"
   uv tool install -q --force --editable . >/dev/null
@@ -98,7 +48,46 @@ fi
 HOMELLM_BIN="$(command -v homellm)" || die "homellm 没装上"
 ok "homellm $($HOMELLM_BIN --version)"
 
-# ---------- 7. 网页常驻 ----------
+# ---------- 4. 模型目录 ----------
+mkdir -p "$OMLX_HOME/models"
+# 已经有 LM Studio 的模型就软链进来，不重复下载
+"$HOMELLM_BIN" link >/dev/null || step "软链 LM Studio 模型没成功，稍后可以手动跑 homellm link"
+MODEL_COUNT=$(find "$OMLX_HOME/models" -maxdepth 1 -mindepth 1 \( -type d -o -type l \) | wc -l | tr -d ' ')
+ok "模型目录 $OMLX_HOME/models（$MODEL_COUNT 个模型）"
+
+# ---------- 5. oMLX 配置：监听地址 + API key ----------
+if [ ! -s "$OMLX_HOME/api_key" ]; then
+  umask 077; openssl rand -hex 24 > "$OMLX_HOME/api_key"; umask 022
+fi
+API_KEY="$(cat "$OMLX_HOME/api_key")"
+python3 - "$OMLX_HOME/settings.json" "$API_KEY" "$OMLX_HOST" "$OMLX_PORT" <<'PY'
+import json, sys, os
+path, key, host, port = sys.argv[1], sys.argv[2], sys.argv[3], int(sys.argv[4])
+d = json.load(open(path)) if os.path.exists(path) else {}
+d.setdefault("server", {}).update({"host": host, "port": port})
+d.setdefault("auth", {})["api_key"] = key
+d.setdefault("model", {}).setdefault("model_dir", os.path.expanduser("~/.omlx/models"))
+idle = d.setdefault("idle_timeout", {})
+if not idle.get("idle_timeout_seconds"):
+    idle["idle_timeout_seconds"] = 1800   # 30 分钟没人用就自动卸载模型，别白占 20GB 内存
+json.dump(d, open(path, "w"), indent=2, ensure_ascii=False)
+os.chmod(path, 0o600)   # 里面有 API key，别的账号不能读
+PY
+ok "oMLX 监听 $OMLX_HOST:$OMLX_PORT，API key 在 $OMLX_HOME/api_key"
+
+# ---------- 6. oMLX 常驻 ----------
+healthy() { curl -sf -m 2 -H "Authorization: Bearer $API_KEY" "http://127.0.0.1:$OMLX_PORT/health" >/dev/null 2>&1; }
+if healthy; then
+  step "oMLX 已在跑，不重启"
+else
+  brew services restart -q jundot/omlx/omlx >/dev/null   # 没起过就是启动，起过就是重启；同时注册开机自启
+fi
+step "等 oMLX 起来"
+for _ in $(seq 1 60); do healthy && break; sleep 1; done
+healthy || die "oMLX 没起来，看日志：/opt/homebrew/var/log/omlx.log"
+ok "oMLX 已常驻（开机自启，崩了自动拉起）"
+
+# ---------- 7. 网页常驻（launchd，开机自启、崩了重启）----------
 mkdir -p "$HOMELLM_HOME" "$HOME/Library/LaunchAgents"
 PLIST="$HOME/Library/LaunchAgents/com.homellm.web.plist"
 cat > "$PLIST" <<PLIST
@@ -142,7 +131,8 @@ echo "    http://$LAN_IP:$WEB_PORT      密码 $PASSWORD"
 [ -n "$TS_IP" ] && echo "  Tailscale：http://$TS_IP:$WEB_PORT"
 echo
 echo "  给程序用的 OpenAI 兼容接口"
-echo "    http://$LAN_IP:$OMLX_PORT/v1    key 见 $OMLX_HOME/api_key"
+API_IP="$LAN_IP"; [ "$OMLX_HOST" = "0.0.0.0" ] || API_IP="$OMLX_HOST"
+echo "    http://$API_IP:$OMLX_PORT/v1    key 见 $OMLX_HOME/api_key"
 echo
 if [ "$MODEL_COUNT" = "0" ]; then
   echo "  还没有模型：打开上面的网页，点右上角的方块图标，里面有按这台机器内存挑好的推荐"

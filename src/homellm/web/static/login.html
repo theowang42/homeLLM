@@ -1,0 +1,46 @@
+<!doctype html>
+<html lang="zh-CN">
+<head>
+<meta charset="utf-8">
+<meta name="viewport" content="width=device-width,initial-scale=1">
+<title>homeLLM · 登录</title>
+<link rel="icon" href="/icon.png">
+<link rel="apple-touch-icon" href="/icon.png">
+<!-- 登录页不加载 app.css：没登录时只有这一页能打开，样式就写在这里 -->
+<style>
+*{box-sizing:border-box;margin:0}
+body{min-height:100vh;display:flex;align-items:center;justify-content:center;padding:24px;background:#f7f7f7;font:15px/1.5 -apple-system,BlinkMacSystemFont,"PingFang SC",sans-serif;color:#1a1a1a}
+form{background:#fff;border:1px solid #e4e4e4;border-radius:20px;padding:32px;width:min(100%,380px);display:flex;flex-direction:column;align-items:center;gap:16px;text-align:center}
+img{width:96px;height:96px}
+h1{font-size:26px;font-weight:600;letter-spacing:-.4px}
+p{color:#6e6e6e}
+input,button{font:inherit;width:100%;height:48px;border:0;border-radius:999px;outline:0}
+input{background:#f3f3f3;padding:0 20px;text-align:center}
+input:focus{box-shadow:0 0 0 2px #0a6cff}
+button{background:#0a6cff;color:#fff;cursor:pointer}
+#err{color:#c9372c;min-height:1.5em}
+</style>
+</head>
+<body>
+<form id="f">
+  <img src="/icon.png" alt="">
+  <h1>homeLLM</h1>
+  <p>这台 Mac 上的模型，只有你能用。</p>
+  <input type="password" id="pw" placeholder="密码" autocomplete="current-password" autofocus>
+  <button>进入</button>
+  <div id="err"></div>
+</form>
+<script>
+document.getElementById('f').onsubmit = async e => {
+  e.preventDefault();
+  const r = await fetch('/api/login', {
+    method: 'POST',
+    headers: { 'content-type': 'application/json' },
+    body: JSON.stringify({ password: document.getElementById('pw').value })
+  });
+  if (r.ok) location.href = '/';
+  else document.getElementById('err').textContent = (await r.json()).detail;
+};
+</script>
+</body>
+</html>
