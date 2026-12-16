@@ -1,4 +1,4 @@
-from homellm.store import Store
+from homellm.web.store import Store
 
 
 def test_conversation_roundtrip(tmp_path):

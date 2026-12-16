@@ -19,7 +19,7 @@ jobs:
           uv run ruff check
           uv run ruff format --check
       - name: 前端风格
-        run: npx --yes prettier@3.8.1 --check src/homellm/web/*.js
+        run: npx --yes prettier@3.8.1 --check src/homellm/web/static/*.js
       - name: Shell 脚本
         run: shellcheck install.sh mac/build.sh mac/icon-src/render.sh
       - name: 测试

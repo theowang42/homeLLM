@@ -36,7 +36,7 @@ homellm password              # 看网页密码；带参数则改密码
 homellm serve                 # 手动起网页（装好后已常驻，不用敲）
 uv run pytest                 # 测试
 uv run ruff check && uv run ruff format   # Python 检查和格式化（规则在 pyproject.toml）
-npx prettier@3.8.1 --write src/homellm/web/*.js   # 前端格式化（规则在 .prettierrc.json）
+npx prettier@3.8.1 --write src/homellm/web/static/*.js   # 前端格式化（规则在 .prettierrc.json）
 ```
 
 ## 网页有什么
@@ -57,23 +57,25 @@ install.sh          一键安装：uv → oMLX → homellm → 软链模型 → 
 src/homellm/
   config.py         所有路径和网页设置（~/.homellm、~/.omlx、oMLX 地址），别处都从这里取
   cli.py            命令行入口：每个子命令一个 cmd_xxx，末尾 COMMANDS 表注册
-  server.py         网页后端（FastAPI）：门禁中间件 + 很薄的路由，具体的事交给下面这些
+  sysinfo.py        内存
+  engine/           推理引擎这一侧（命令行和网页都用）
+    omlx.py           oMLX 客户端：状态、模型、加载卸载、重启、聊天
+    models.py         模型文件：下载、软链 LM Studio、删除、让 oMLX 重扫、HuggingFace 搜索
+    calls.py          最近调用（解析 oMLX 日志）
+  web/              网页（只有 homellm serve 用）
+    server.py         入口：门禁中间件 + 很薄的路由，具体的事交给下面这些
     auth.py           网页密码、登录 cookie、输错锁定
     chat.py           一次回复：问模型 → 执行工具 → 流式转发 → 存回复 → 起标题；上下文统计
     attachments.py    聊天附件：保存、按名字取回（只认自己生成的名字）、转成模型格式
     tools.py          模型的工具：web_search 搜网页、fetch_page 读网页
     net.py            只抓公网网页：拒绝内网、连接用检查过的 IP、正文有上限
     store.py          聊天记录（sqlite）
-  omlx.py           oMLX 客户端：状态、模型、加载卸载、重启、聊天
-  models.py         模型管理：下载、软链 LM Studio、删除、让 oMLX 重扫、HuggingFace 搜索
-  calls.py          最近调用（解析 oMLX 日志）
-  sysinfo.py        内存
-  web/
-    index.html      页面结构
-    app.css         样式
-    app.js          前端逻辑（无框架、无构建，开头有分段目录）
-    login.html      登录页
-    browser-inject.js  注进内置浏览器网页里的脚本（接管点链接）
+    static/           浏览器拿到的文件
+      index.html        页面结构
+      app.css           样式
+      app.js            前端逻辑（无框架、无构建）
+      login.html        登录页
+      browser-inject.js 注进内置浏览器网页里的脚本（接管点链接）
 tests/              pytest；oMLX 和网络都用假的，不需要 Mac
 .github/workflows/ci.yml  每次推送都跑：ruff、prettier、shellcheck、pytest
 mac/

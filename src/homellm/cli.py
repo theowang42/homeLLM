@@ -6,8 +6,10 @@ import sys
 
 import httpx
 
-from . import __version__, auth, models, omlx
+from . import __version__
+from .engine import models, omlx
 from .sysinfo import fmt_gb, memory
+from .web import auth
 
 
 def _where(m: dict | None) -> str:
@@ -25,7 +27,7 @@ def _rescan() -> None:
 def cmd_serve(args):
     import uvicorn
 
-    uvicorn.run("homellm.server:app", host=args.host, port=args.port, log_level="warning")
+    uvicorn.run("homellm.web.server:app", host=args.host, port=args.port, log_level="warning")
 
 
 def cmd_status(_args):

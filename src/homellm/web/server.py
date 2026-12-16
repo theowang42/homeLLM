@@ -23,11 +23,13 @@ from fastapi import FastAPI, HTTPException, Request, UploadFile
 from fastapi.responses import FileResponse, HTMLResponse, JSONResponse, RedirectResponse, StreamingResponse
 from pydantic import BaseModel
 
-from . import attachments, auth, calls, chat, config, models, net, omlx, sysinfo
+from .. import config, sysinfo
+from ..engine import calls, models, omlx
+from . import attachments, auth, chat, net
 from .attachments import Attachment
 from .store import Store
 
-WEB = Path(__file__).parent / "web"
+STATIC_DIR = Path(__file__).parent / "static"  # 前端文件
 STATIC = {
     "/": "index.html",
     "/login": "login.html",
@@ -111,7 +113,7 @@ async def readable_error(_request, e):
 @app.get("/app.js")
 async def static(request: Request):
     return FileResponse(
-        WEB / STATIC[request.url.path], headers={"Cache-Control": "no-cache"}
+        STATIC_DIR / STATIC[request.url.path], headers={"Cache-Control": "no-cache"}
     )  # 改了前端刷新就能看到
 
 
@@ -342,7 +344,7 @@ async def get_file(name: str):
 # ---------- 内置浏览器 ----------
 # 注进代理页面开头的东西：<base> 让相对链接指回原站，browser-inject.js 接管点链接
 _VIEW_INJECT = '<base href="%s"><style>html{scroll-behavior:auto}</style><script>%s</script>'
-_INJECT_JS = (WEB / "browser-inject.js").read_text()
+_INJECT_JS = (STATIC_DIR / "browser-inject.js").read_text()
 _PAGE_CSP = re.compile(r"<meta[^>]+http-equiv=[\"']?content-security-policy[^>]*>", re.I)
 _HEAD = re.compile(r"<head[^>]*>", re.I)
 

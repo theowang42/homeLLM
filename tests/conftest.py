@@ -5,7 +5,8 @@ import importlib
 import pytest
 from fastapi.testclient import TestClient
 
-from homellm import auth, config
+from homellm import config
+from homellm.web import auth
 
 
 @pytest.fixture(autouse=True)
@@ -21,7 +22,7 @@ def home(tmp_path, monkeypatch):
 
 @pytest.fixture
 def server():
-    from homellm import server
+    from homellm.web import server
 
     return importlib.reload(server)  # 重新建 Store，用临时目录里的库
 

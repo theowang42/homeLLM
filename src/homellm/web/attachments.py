@@ -14,7 +14,7 @@ from pathlib import Path
 
 from pydantic import BaseModel, field_validator
 
-from . import config
+from .. import config
 
 MAX_BYTES = 25 * 1024 * 1024
 MAX_TEXT_CHARS = 40000  # 文本文件贴进对话最多这么多字

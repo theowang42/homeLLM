@@ -1,4 +1,5 @@
-from homellm import cli, omlx
+from homellm import cli
+from homellm.engine import omlx
 
 
 def test_status_survives_fresh_omlx(monkeypatch, capsys):

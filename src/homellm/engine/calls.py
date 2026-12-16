@@ -5,7 +5,7 @@
 import re
 from pathlib import Path
 
-from . import config
+from .. import config
 
 _LINE = re.compile(
     r"^(\d{4}-\d{2}-\d{2}) (\d{2}:\d{2}:\d{2}),\d+ .*?Chat completion: model=([^,]+), (\d+) tokens in ([\d.]+)s "

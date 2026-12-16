@@ -16,7 +16,8 @@ from pathlib import Path
 
 import httpx
 
-from . import config, omlx, sysinfo
+from .. import config, sysinfo
+from . import omlx
 
 TRASH = Path.home() / ".Trash"
 LMSTUDIO_DIR = Path.home() / ".lmstudio" / "models"

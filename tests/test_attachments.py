@@ -1,7 +1,8 @@
 import pytest
 from pydantic import ValidationError
 
-from homellm import attachments, config
+from homellm import config
+from homellm.web import attachments
 
 
 def test_only_our_names_resolve(home):

@@ -7,7 +7,7 @@ import threading
 
 import pytest
 
-from homellm import net
+from homellm.web import net
 
 
 def run(coro):

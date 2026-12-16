@@ -1,4 +1,4 @@
-from homellm.calls import parse_line, recent
+from homellm.engine.calls import parse_line, recent
 
 LINE = (
     "2026-11-02 17:07:22,939 - omlx.server - INFO - [-] - Chat completion: "

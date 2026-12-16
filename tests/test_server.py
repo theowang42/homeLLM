@@ -6,7 +6,9 @@ import time
 import pytest
 from fastapi.testclient import TestClient
 
-from homellm import auth, config, net, omlx, tools
+from homellm import config
+from homellm.engine import omlx
+from homellm.web import auth, net, tools
 
 
 def events(response) -> list[dict]:

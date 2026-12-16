@@ -6,7 +6,7 @@ from unittest import mock
 import pytest
 
 from homellm import config
-from homellm import models as M
+from homellm.engine import models as M
 
 
 def test_name_for():

@@ -15,7 +15,7 @@ from urllib.parse import quote
 
 import httpx
 
-from . import config
+from .. import config
 
 
 def api_key() -> str:

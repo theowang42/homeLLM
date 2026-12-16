@@ -10,7 +10,7 @@ import time
 import uuid
 from pathlib import Path
 
-from . import config
+from .. import config
 
 _SCHEMA = """
 CREATE TABLE IF NOT EXISTS conversations (

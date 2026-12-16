@@ -17,7 +17,8 @@ import time
 from dataclasses import dataclass, field
 from datetime import datetime
 
-from . import attachments, omlx, tools
+from ..engine import omlx
+from . import attachments, tools
 from .store import Store
 
 MAX_TOOL_ROUNDS = 20

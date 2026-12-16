@@ -11,7 +11,7 @@ import secrets
 import time
 from pathlib import Path
 
-from . import config
+from .. import config
 
 COOKIE = "homellm"
 MAX_FAILS = 5  # 同一个地址在 FAIL_WINDOW 秒内输错这么多次，就先不让试了
