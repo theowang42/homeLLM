@@ -21,7 +21,7 @@ def test_login_required(server, home):
     pw = auth.password()
     assert len(pw) >= 8 and oct(config.PASSWORD_PATH.stat().st_mode)[-3:] == "600"
     assert c.get("/", follow_redirects=False).status_code == 307
-    assert c.get("/app.js", follow_redirects=False).status_code == 307
+    assert c.get("/js/main.js", follow_redirects=False).status_code == 307
     assert c.get("/api/conversations").status_code == 401
     assert c.get("/login").status_code == 200 and c.get("/icon.png").status_code == 200
     assert c.post("/api/login", json={"password": "wrong"}).status_code == 401
@@ -29,9 +29,10 @@ def test_login_required(server, home):
     assert c.get("/api/conversations").status_code == 200
     assert (
         c.get("/").status_code == 200
-        and c.get("/app.js").status_code == 200
         and c.get("/app.css").status_code == 200
+        and "javascript" in c.get("/js/main.js").headers["content-type"]
     )
+    assert c.get("/js/nope.js").status_code == 404 and c.get("/js/..%2Fserver.py").status_code == 404
 
 
 def test_change_password_invalidates_cookie(client):

@@ -7,5 +7,5 @@ attachments.py  聊天附件：保存、按名字取回（只认自己生成的�
 tools.py        模型的工具：web_search 搜网页、fetch_page 读网页
 net.py          只抓公网网页：拒绝内网、连接用检查过的 IP、正文有上限
 store.py        聊天记录（sqlite）
-static/         浏览器拿到的文件：index.html、app.css、app.js、login.html …
+static/         浏览器拿到的文件：index.html、app.css、js/（前端模块）、login.html …
 """

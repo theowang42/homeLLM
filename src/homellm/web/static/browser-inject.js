@@ -1,6 +1,6 @@
 // 注进内置浏览器里每个网页的脚本（见 server.py 的 /api/view）。
 // 网页在沙盒 iframe 里，直接跳转会撞上网站的"禁止嵌入"。所以拦下点击，
-// 把网址告诉外层页面（app.js 第 7 段），由外层经代理重新打开。
+// 把网址告诉外层页面（js/browser.js），由外层经代理重新打开。
 document.addEventListener(
   'click',
   function (e) {

@@ -36,7 +36,7 @@ homellm password              # 看网页密码；带参数则改密码
 homellm serve                 # 手动起网页（装好后已常驻，不用敲）
 uv run pytest                 # 测试
 uv run ruff check && uv run ruff format   # Python 检查和格式化（规则在 pyproject.toml）
-npx prettier@3.8.1 --write src/homellm/web/static/*.js   # 前端格式化（规则在 .prettierrc.json）
+npx prettier@3.8.1 --write 'src/homellm/web/static/**/*.js'  # 前端格式化（规则在 .prettierrc.json）
 ```
 
 ## 网页有什么
@@ -74,7 +74,7 @@ src/homellm/
     static/           浏览器拿到的文件
       index.html        页面结构
       app.css           样式
-      app.js            前端逻辑（无框架、无构建）
+      js/               前端逻辑：原生 ES 模块，无框架、无构建；main.js 是入口，开头列着每个模块管什么
       login.html        登录页
       browser-inject.js 注进内置浏览器网页里的脚本（接管点链接）
 tests/              pytest；oMLX 和网络都用假的，不需要 Mac

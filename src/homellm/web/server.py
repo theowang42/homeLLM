@@ -1,10 +1,10 @@
 """网页后端（FastAPI）：门禁 + 一组很薄的路由，具体的事都交给别的模块。
 
 门禁       gate()：局域网开关、跨站请求、登录
-页面       / /login /icon.png /app.css /app.js
+页面       / /login /icon.png /app.css /js/*.js
 登录设置   /api/login  /api/password  /api/config
 面板       /api/status  /api/context
-模型       /api/models/…  /api/omlx/restart        → models.py / omlx.py
+模型       /api/models/…  /api/omlx/restart        → models.py / hub.py / omlx.py
 对话       /api/conversations/…                    → store.py / chat.py
 附件       /api/upload  /api/files/{name}          → attachments.py
 内置浏览器 /api/view                               → net.py
@@ -35,7 +35,6 @@ STATIC = {
     "/login": "login.html",
     "/icon.png": "icon.png",
     "/app.css": "app.css",
-    "/app.js": "app.js",
 }
 PUBLIC = ("/login", "/api/login", "/icon.png")  # 不登录也能访问
 TAILNET = [ipaddress.ip_network("100.64.0.0/10"), ipaddress.ip_network("fd7a:115c:a1e0::/48")]
@@ -110,11 +109,20 @@ async def readable_error(_request, e):
 @app.get("/login")
 @app.get("/icon.png")
 @app.get("/app.css")
-@app.get("/app.js")
 async def static(request: Request):
-    return FileResponse(
-        STATIC_DIR / STATIC[request.url.path], headers={"Cache-Control": "no-cache"}
-    )  # 改了前端刷新就能看到
+    return _static(STATIC_DIR / STATIC[request.url.path])
+
+
+@app.get("/js/{name}")
+async def script(name: str):
+    """前端的 ES 模块。名字只认小写字母加 .js，拼不出 static/js 以外的路径。"""
+    if not re.fullmatch(r"[a-z]+\.js", name) or not (STATIC_DIR / "js" / name).is_file():
+        raise HTTPException(404)
+    return _static(STATIC_DIR / "js" / name)
+
+
+def _static(path: Path) -> FileResponse:
+    return FileResponse(path, headers={"Cache-Control": "no-cache"})  # 改了前端刷新就能看到
 
 
 # ---------- 登录和设置 ----------
