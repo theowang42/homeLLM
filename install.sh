@@ -2,9 +2,11 @@
 # homeLLM 一键安装：把一台 Apple Silicon Mac 变成家庭大模型服务器。
 # 用法：curl -fsSL https://raw.githubusercontent.com/theowang42/homeLLM/main/install.sh | bash
 # 可重复运行；每一步已经做过就跳过。
+# 可调：OMLX_HOST（默认 0.0.0.0）、OMLX_PORT（默认 8000）、HOMELLM_PORT（网页，默认 8090）
 set -euo pipefail
 
 REPO="${HOMELLM_REPO:-https://github.com/theowang42/homeLLM}"
+OMLX_HOST="${OMLX_HOST:-0.0.0.0}"   # oMLX 的 API 默认局域网可用；只想本机用就 OMLX_HOST=127.0.0.1
 OMLX_PORT="${OMLX_PORT:-8000}"
 WEB_PORT="${HOMELLM_PORT:-8090}"
 OMLX_HOME="$HOME/.omlx"
@@ -54,24 +56,25 @@ fi
 MODEL_COUNT=$(find "$OMLX_HOME/models" -maxdepth 1 -mindepth 1 \( -type d -o -type l \) | wc -l | tr -d ' ')
 ok "模型目录 $OMLX_HOME/models（$MODEL_COUNT 个模型）"
 
-# ---------- 4. oMLX 配置：局域网可访问 + API key ----------
+# ---------- 4. oMLX 配置：监听地址 + API key ----------
 if [ ! -s "$OMLX_HOME/api_key" ]; then
   umask 077; openssl rand -hex 24 > "$OMLX_HOME/api_key"; umask 022
 fi
 API_KEY="$(cat "$OMLX_HOME/api_key")"
-python3 - "$OMLX_HOME/settings.json" "$API_KEY" "$OMLX_PORT" <<'PY'
+python3 - "$OMLX_HOME/settings.json" "$API_KEY" "$OMLX_HOST" "$OMLX_PORT" <<'PY'
 import json, sys, os
-p, key, port = sys.argv[1], sys.argv[2], int(sys.argv[3])
+p, key, host, port = sys.argv[1], sys.argv[2], sys.argv[3], int(sys.argv[4])
 d = json.load(open(p)) if os.path.exists(p) else {}
-d.setdefault("server", {}).update({"host": "0.0.0.0", "port": port})
+d.setdefault("server", {}).update({"host": host, "port": port})
 d.setdefault("auth", {})["api_key"] = key
 d.setdefault("model", {}).setdefault("model_dir", os.path.expanduser("~/.omlx/models"))
 it = d.setdefault("idle_timeout", {})
 if not it.get("idle_timeout_seconds"):
     it["idle_timeout_seconds"] = 1800   # 30 分钟没人用就自动卸载模型，别白占 20GB 内存
 json.dump(d, open(p, "w"), indent=2, ensure_ascii=False)
+os.chmod(p, 0o600)   # 里面有 API key，别的账号不能读
 PY
-ok "oMLX 绑 0.0.0.0:$OMLX_PORT，API key 在 $OMLX_HOME/api_key"
+ok "oMLX 监听 $OMLX_HOST:$OMLX_PORT，API key 在 $OMLX_HOME/api_key"
 
 # ---------- 5. oMLX 常驻 ----------
 healthy() { curl -sf -m 2 -H "Authorization: Bearer $API_KEY" "http://127.0.0.1:$OMLX_PORT/health" >/dev/null 2>&1; }
@@ -142,7 +145,8 @@ echo "    http://$LAN_IP:$WEB_PORT      密码 $PASSWORD"
 [ -n "$TS_IP" ] && echo "  Tailscale：http://$TS_IP:$WEB_PORT"
 echo
 echo "  给程序用的 OpenAI 兼容接口"
-echo "    http://$LAN_IP:$OMLX_PORT/v1    key 见 $OMLX_HOME/api_key"
+API_IP="$LAN_IP"; [ "$OMLX_HOST" = "0.0.0.0" ] || API_IP="$OMLX_HOST"
+echo "    http://$API_IP:$OMLX_PORT/v1    key 见 $OMLX_HOME/api_key"
 echo
 if [ "$MODEL_COUNT" = "0" ]; then
   echo "  还没有模型：打开上面的网页，点右上角的方块图标，里面有按这台机器内存挑好的推荐"

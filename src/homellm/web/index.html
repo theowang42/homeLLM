@@ -296,7 +296,7 @@ body.bhas .bempty{display:none}
             <div class="row two"><span>版本</span><span class="v" id="ver">—</span></div>
             <div class="row two"><span>累计请求</span><span class="v" id="reqs">—</span></div>
             <div class="row two"><span>平均速度</span><span class="v" id="avg">—</span></div>
-            <div class="row two"><span title="关掉后只有本机和 Tailscale 能打开（Tailscale 自带加密）">局域网访问 ⓘ</span><span class="sw" id="lanSw"></span></div>
+            <div class="row two"><span title="关掉后只有本机和 Tailscale 能打开这个网页（Tailscale 自带加密）。不影响 oMLX 的 API 端口">局域网访问 ⓘ</span><span class="sw" id="lanSw"></span></div>
             <div class="row two"><span>手机登录密码</span><span class="v" id="pwRow"><a href="#" id="pwShow">显示</a></span></div>
             <div class="row two"><span class="hint" id="omlxRestartMsg"></span><button class="btn" id="omlxRestart">重启 oMLX</button></div>
           </div></div>
@@ -566,14 +566,14 @@ const scrollEnd=()=>{const g=$('#scroll');g.scrollTop=g.scrollHeight;};
 const steps=st=>st&&st.steps&&st.steps.length?`<div class="steps">${st.steps.map(d=>`<div class="step done">${I.step}<span>${esc(d)}</span></div>`).join('')}</div>`:'';
 const meta=st=>{const parts=st?[st.tps&&`${st.tps} tok/s · ${st.tokens} tokens · 首字 ${st.ttft}s`,st.stopped&&'已停止'].filter(Boolean):[];return parts.length?`<div class="meta">${parts.join(' · ')}</div>`:'';};
 function render(m){
-  if(m.role==='user'){const atts=(m.attachments||[]).map(a=>a.type.startsWith('image/')?`<img src="${esc(a.url)}" alt="${esc(a.name)}">`:`<span class="fchip">📄 ${esc(a.name)}</span>`).join('');
+  if(m.role==='user'){const atts=(m.attachments||[]).map(a=>(a.type||'').startsWith('image/')?`<img src="/api/files/${esc(encodeURIComponent(a.file))}" alt="${esc(a.name)}">`:`<span class="fchip">📄 ${esc(a.name)}</span>`).join('');
     return `<div class="m-user" data-mid="${m.id||''}"><div>${atts&&`<div class="uatts">${atts}</div>`}${m.content?`<div class="b">${esc(m.content)}</div>`:''}<div class="acts"><button data-act="edit">${I.edit} 编辑</button><button data-act="copy" title="复制">${I.copy}</button></div></div></div>`;}
   return `<div class="m-ai" data-mid="${m.id||''}">${m.reasoning?`<details class="think"><summary class="tag">思考过程</summary><div class="body">${esc(m.reasoning)}</div></details>`:''}${steps(m.stats)}<div class="c">${md(m.content)}</div>${meta(m.stats)}<div class="acts"><button data-act="copy">${I.copy} 复制</button><button data-act="redo">${I.redo} 重新生成</button></div></div>`;}
 $('#msgs').addEventListener('click',async e=>{
   const a=e.target.closest('a[href^="http"]'), img=e.target.closest('.uatts img'), b=e.target.closest('.acts button,.ph button'), wrap=e.target.closest('[data-mid]');
   // 链接：普通点击进内置浏览器，⌘/Ctrl/Shift 点击才开新标签；图片：点开看大图
   if(a&&!e.metaKey&&!e.ctrlKey&&!e.shiftKey){e.preventDefault();return go(a.href);}
-  if(img){$('#zoom').innerHTML=`<img src="${img.getAttribute('src')}">`;return $('#zoom').classList.add('on');}
+  if(img){const big=new Image();big.src=img.src;$('#zoom').replaceChildren(big);return $('#zoom').classList.add('on');} // 用 DOM 设 src，不把属性值拼回 HTML
   if(!b)return;
   const text=(b.dataset.act==='code'?b.closest('pre').querySelector('code'):wrap?.querySelector('.c,.b'))?.innerText||'';
   if(/copy|code/.test(b.dataset.act)){if(!text)return;await navigator.clipboard.writeText(text).catch(()=>{});const old=b.innerHTML;b.textContent='已复制';setTimeout(()=>b.innerHTML=old,1200);}
@@ -611,7 +611,7 @@ async function send(){
   if(!cur){cur=(await (await post('/api/conversations',{model})).json()).id;$('#msgs').innerHTML='';$('#convTitle').textContent=(text||pending[0].name).slice(0,30);}
   if(editFrom){await api(`/api/conversations/${cur}/messages/${editFrom}`,{method:'DELETE'});
     let hit=false;[...$('#msgs').children].forEach(el=>{hit=hit||+el.dataset.mid===editFrom;if(hit)el.remove();});editFrom=null;$('#editing').hidden=true;}
-  const attachments=pending.map(a=>({file:a.file,name:a.name,type:a.type,url:a.url}));pending=[];renderAtts();
+  const attachments=pending.map(a=>({file:a.file,name:a.name,type:a.type}));pending=[];renderAtts();
   $('#hello').hidden=true;$('.main').classList.remove('blank');$('#text').value='';grow();
   $('#msgs').insertAdjacentHTML('beforeend',render({role:'user',content:text,attachments}));
   stream('chat',{content:text,attachments});

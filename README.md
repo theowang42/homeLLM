@@ -10,7 +10,7 @@ curl -fsSL https://raw.githubusercontent.com/theowang42/homeLLM/main/install.sh 
 
 跑完屏幕上有一个地址和一个密码。手机连同一个 Wi-Fi，打开地址，输密码，开始聊。
 
-它做了什么：装 [oMLX](https://github.com/jundot/omlx)（Apple Silicon 上最快的推理引擎）、绑局域网并生成 API key、注册开机自启、装 homellm 网页并常驻。重复跑不出错。已有 LM Studio 的模型会直接软链进来，不重复下载。
+它做了什么：装 [oMLX](https://github.com/jundot/omlx)（Apple Silicon 上最快的推理引擎）、让它在局域网可用（`OMLX_HOST` 可改）并生成 API key、注册开机自启、装 homellm 网页并常驻。重复跑不出错。已有 LM Studio 的模型会直接软链进来，不重复下载。
 
 ## Mac App
 
@@ -64,11 +64,13 @@ src/homellm/
   web/login.html  登录页
 ```
 
-## 隐私
+## 隐私和安全
 
-- 聊天内容只在这台机器和你的设备之间走。Tailscale 全程加密；局域网是明文 http，家里用没事，不放心就在面板里关掉"局域网访问"，只留 Tailscale。
+- 聊天内容只在这台机器和你的设备之间走。Tailscale 全程加密；局域网是明文 http，家里用没事。
+- 面板里的"局域网访问"开关只管**网页**：关掉后只有本机和 Tailscale 能打开。oMLX 的 API（8000 端口）不受它控制，靠 API key 保护；想让 API 只本机可用，用 `OMLX_HOST=127.0.0.1` 再跑一次 install.sh。
 - 开着"联网"时，**搜索词**会发给 Exa，读网页会直接访问那个网站；聊天内容本身不发出去。不想要就关掉联网。
-- 数据都在 `~/.homellm/`，不在代码仓库里。
+- 模型读网页、内置浏览器都只能访问公网，碰不到你家路由器和这台机器上的其他服务。
+- 数据都在 `~/.homellm/`（聊天记录、附件、密码），oMLX 的 key 在 `~/.omlx/`，都不在代码仓库里。
 
 ```
 mac/

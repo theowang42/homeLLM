@@ -3,8 +3,6 @@
 搜索走 Exa 的免 key MCP 接口（和 pi-web-access 一样）。注意：搜索词会发给 Exa，
 聊天内容本身不会。读网页是我们自己去抓，只有那个网址知道你来过。
 """
-import asyncio
-import ipaddress
 import json
 import re
 from html import unescape
@@ -12,13 +10,14 @@ from urllib.parse import urljoin
 
 import httpx
 
+from . import net
+
 EXA_MCP_URL = "https://mcp.exa.ai/mcp"
 MAX_RESULT_CHARS = 6000
 MAX_PAGE_CHARS = 12000
 SNIPPET = 500          # 关键词定位时每个命中前后各给多少字
 MAX_SNIPPETS = 6
 _CACHE_SIZE = 40
-FAKE_IP = ipaddress.ip_network("198.18.0.0/15")   # 开着代理软件时域名会解析到这个假地址段，真正的解析在代理那头
 
 TOOLS = [
     {"type": "function", "function": {
@@ -37,26 +36,6 @@ TOOLS = [
             "offset": {"type": "integer", "description": "可选。从第几个字开始读，用来翻页"}},
             "required": ["url"]}}},
 ]
-
-
-UA = "Mozilla/5.0 (Macintosh; Intel Mac OS X 10_15_7) AppleWebKit/605.1.15 (KHTML, like Gecko) Version/17.0 Safari/605.1.15"
-
-
-async def get_public(url: str) -> httpx.Response:
-    """只抓公网网页。每一跳都先解析域名，落在本机、内网、Tailscale 网段就拒绝——
-    不然模型（或者网页里的一句话）能借这台机器去读路由器后台、oMLX 管理页。"""
-    async with httpx.AsyncClient(timeout=25, headers={"User-Agent": UA, "Accept-Language": "zh-CN,zh;q=0.9,en;q=0.8"}) as c:
-        for _ in range(6):
-            if not url.startswith(("http://", "https://")):
-                raise RuntimeError("只支持 http/https 网址")
-            addrs = await asyncio.get_running_loop().getaddrinfo(httpx.URL(url).host, None)
-            if not all(ip.is_global or ip in FAKE_IP for ip in (ipaddress.ip_address(a[4][0].split("%")[0]) for a in addrs)):
-                raise RuntimeError("不读本机和内网地址")
-            r = await c.get(url)
-            if not r.is_redirect:
-                return r
-            url = str(r.url.join(r.headers["location"]))
-    raise RuntimeError("跳转太多")
 
 
 async def web_search(query: str, num_results: int = 5) -> str:
@@ -122,15 +101,17 @@ _page_cache: dict[str, str] = {}   # 最近读过的页面，翻页和定位不�
 
 async def _get_text(url: str) -> str:
     if url not in _page_cache:
-        r = await get_public(url)
-        ctype = r.headers.get("content-type", "")
-        if r.status_code != 200:
-            raise RuntimeError(f"HTTP {r.status_code}")
-        if "pdf" in ctype or "octet-stream" in ctype:
-            raise RuntimeError("这是文件不是网页，读不了")
+        page = await net.fetch(url)
+        if page.status != 200:
+            raise net.FetchError(f"HTTP {page.status}")
+        if page.text is None:
+            raise net.FetchError(f"这是文件（{page.content_type}）不是网页，读不了")
+        text = html_to_text(page.text, page.url) if "html" in page.content_type else page.text
+        if page.truncated:
+            text += f"\n\n[页面超过 {net.MAX_BYTES // 1048576} MB，后面的没读]"
         if len(_page_cache) >= _CACHE_SIZE:
             del _page_cache[next(iter(_page_cache))]
-        _page_cache[url] = html_to_text(r.text, str(r.url)) if "html" in ctype else r.text
+        _page_cache[url] = text
     return _page_cache[url]
 
 
@@ -169,7 +150,7 @@ def _locate(text: str, query: str) -> str:
 async def fetch_page(url: str, query: str = "", offset: int = 0) -> str:
     try:
         text = await _get_text(url)
-    except (httpx.HTTPError, RuntimeError, OSError) as e:
+    except (httpx.HTTPError, net.FetchError, OSError) as e:
         return f"读取失败：{e}"
     if not text:
         return "页面没有正文（可能是纯 JS 渲染的页面）"

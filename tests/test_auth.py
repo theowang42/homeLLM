@@ -67,3 +67,29 @@ def test_guards(client):
     for _ in range(5):
         assert c.post("/api/login", json={"password": "wrong"}).status_code == 401
     assert c.post("/api/login", json={"password": auth.password()}).status_code == 429
+
+
+def test_attachment_names_cannot_point_outside(client, tmp_path):
+    """不能借附件读这台机器上的别的文件。"""
+    c, auth = client
+    c.post("/api/login", json={"password": auth.password()})
+    (tmp_path / "private.txt").write_text("secret")
+    conv = c.post("/api/conversations", json={}).json()
+    for name in ("/etc/passwd", "../private.txt", "..", "abc.txt"):
+        r = c.post(f"/api/conversations/{conv['id']}/chat",
+                   json={"model": "m", "content": "读一下", "attachments": [{"file": name, "type": "text/plain"}]})
+        assert r.status_code == 422, name
+    assert c.get("/api/files/..%2Fprivate.txt").status_code == 404
+    assert c.get("/api/files/private.txt").status_code == 404
+    import homellm.server as server
+    assert server._message_for_model({"role": "user", "content": "x", "attachments": [{"file": "/etc/passwd"}]}) == \
+        {"role": "user", "content": "x"}
+
+
+def test_upload_names_are_ours(client):
+    c, auth = client
+    c.post("/api/login", json={"password": auth.password()})
+    r = c.post("/api/upload", files={"file": ("notes.md", b"# hi", "text/markdown")}).json()
+    assert r["file"].endswith(".md") and len(r["file"]) == 23 and c.get(f"/api/files/{r['file']}").content == b"# hi"
+    img = c.post("/api/upload", files={"file": ("x.weird", b"\x89PNG", "image/png")}).json()
+    assert img["file"].endswith(".png")   # 图片扩展名按类型定，不信文件名

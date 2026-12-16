@@ -15,9 +15,9 @@ from urllib.parse import urlsplit
 import httpx
 from fastapi import FastAPI, HTTPException, Request, UploadFile
 from fastapi.responses import FileResponse, HTMLResponse, JSONResponse, RedirectResponse, StreamingResponse
-from pydantic import BaseModel
+from pydantic import BaseModel, field_validator
 
-from . import auth, calls, models as mdl, omlx, sysinfo, tools
+from . import auth, calls, models as mdl, net, omlx, sysinfo, tools
 from .store import HOME, Store
 
 WEB = Path(__file__).parent / "web"
@@ -26,6 +26,9 @@ FILES_DIR = HOME / "files"
 MAX_TOOL_ROUNDS = 20
 KEEP_FULL_TOOL_RESULTS = 4   # 更早的工具结果裁短，省上下文
 TRIMMED_TOOL_CHARS = 1500
+# 上传的文件名由服务端生成（内容哈希 + 扩展名）。之后只认这种名字，
+# 否则有人把名字写成 /Users/你/.ssh/id_rsa 或 ../password，文件内容就会被贴进对话
+FILE_NAME = re.compile(r"[0-9a-f]{20}(\.[a-z0-9]{1,10})?")
 TEXT_EXT = set(".txt .md .py .js .ts .json .csv .html .css .sh .yaml .yml .toml .log .xml .sql .go .rs .java .c .cpp .h .swift .rb".split())
 TAILNET = [ipaddress.ip_network("100.64.0.0/10"), ipaddress.ip_network("fd7a:115c:a1e0::/48")]
 SANDBOX = {"Content-Security-Policy": "sandbox allow-scripts allow-forms allow-popups", "X-Content-Type-Options": "nosniff"}
@@ -274,12 +277,25 @@ async def stop(cid: str):
 
 
 # ---- 聊天 ----
+class Attachment(BaseModel):
+    file: str
+    name: str = ""
+    type: str = "application/octet-stream"
+
+    @field_validator("file")
+    @classmethod
+    def _generated_by_us(cls, v: str) -> str:
+        if not FILE_NAME.fullmatch(v):
+            raise ValueError("附件名不对")
+        return v
+
+
 class ChatIn(BaseModel):
     model: str
     content: str = ""
     thinking: bool = False
     web: bool = True
-    attachments: list[dict] = []
+    attachments: list[Attachment] = []
 
 
 @app.post("/api/conversations/{cid}/{kind}")
@@ -287,7 +303,7 @@ async def chat(cid: str, kind: str, body: ChatIn):
     """kind = chat：存下用户消息再答；regenerate：删掉末尾的模型回复，用同一条用户消息再答一次。"""
     _conv(kind in ("chat", "regenerate") and store.get_conversation(cid))
     if kind == "chat":
-        store.add_message(cid, "user", body.content, attachments=body.attachments or None)
+        store.add_message(cid, "user", body.content, attachments=[a.model_dump() for a in body.attachments] or None)
     else:
         store.drop_trailing_assistant(cid)
         if not store.messages(cid):
@@ -314,14 +330,15 @@ def _message_for_model(m: dict) -> dict:
     """数据库里的消息 → 发给模型的格式。图片变成 image_url，文本文件直接贴进去。"""
     images, text = [], m["content"] or ""
     for a in m.get("attachments") or []:
-        path = FILES_DIR / a["file"]
-        if not path.exists():
+        path = _stored_file(a.get("file", ""))
+        if path is None:
             continue
-        if a["type"].startswith("image/"):
-            url = f"data:{a['type']};base64,{base64.b64encode(path.read_bytes()).decode()}"
-            images.append({"type": "image_url", "image_url": {"url": url}})
+        if path.suffix in TEXT_EXT:
+            text += f"\n\n[文件 {a.get('name') or path.name}]\n```\n{path.read_text(errors='replace')[:40000]}\n```"
         else:
-            text += f"\n\n[文件 {a['name']}]\n```\n{path.read_text(errors='replace')[:40000]}\n```"
+            mime = mimetypes.guess_type(path.name)[0] or "image/png"
+            url = f"data:{mime};base64,{base64.b64encode(path.read_bytes()).decode()}"
+            images.append({"type": "image_url", "image_url": {"url": url}})
     return {"role": m["role"], "content": [*images, {"type": "text", "text": text or "（看图）"}] if images else text}
 
 
@@ -442,19 +459,28 @@ async def upload(file: UploadFile):
         raise HTTPException(413, "文件太大（25MB 以内）")
     ctype = file.content_type or mimetypes.guess_type(file.filename or "")[0] or "application/octet-stream"
     ext = Path(file.filename or "").suffix.lower()
-    if not ctype.startswith("image/") and ext not in TEXT_EXT:
-        raise HTTPException(415, "只支持图片和文本类文件（PDF 暂不支持）")
+    if ext not in TEXT_EXT:
+        if not ctype.startswith("image/"):
+            raise HTTPException(415, "只支持图片和文本类文件（PDF 暂不支持）")
+        ext = mimetypes.guess_extension(ctype) or ""   # 图片的扩展名按类型定，不信文件名
     FILES_DIR.mkdir(parents=True, exist_ok=True)
-    name = hashlib.sha256(data).hexdigest()[:20] + (ext or mimetypes.guess_extension(ctype) or "")
+    name = hashlib.sha256(data).hexdigest()[:20] + ext
     (FILES_DIR / name).write_bytes(data)
-    return {"file": name, "name": file.filename, "type": ctype, "size": len(data), "url": f"/api/files/{name}"}
+    return {"file": name, "name": file.filename, "type": ctype}
+
+
+def _stored_file(name: str) -> Path | None:
+    """名字是上传时生成的、且文件还在，才返回路径。"""
+    path = FILES_DIR / name
+    return path if FILE_NAME.fullmatch(name) and path.is_file() else None
 
 
 @app.get("/api/files/{name}")
 async def get_file(name: str):
-    if "/" in name or ".." in name or not (FILES_DIR / name).is_file():
+    path = _stored_file(name)
+    if path is None:
         raise HTTPException(404)
-    return FileResponse(FILES_DIR / name, headers=SANDBOX)  # 上传的 html / svg 里的脚本不许在本站的身份下跑
+    return FileResponse(path, headers=SANDBOX)  # 上传的 html / svg 里的脚本不许在本站的身份下跑
 
 
 # ---- 内置浏览器 ----
@@ -471,13 +497,13 @@ async def api_view(url: str):
     """代为抓取网页，去掉"禁止嵌入"的头，补上 <base>，让它能在 iframe 里显示。
     返回的页面带 sandbox：它的脚本拿不到本站的 cookie，也调不了本站的接口。"""
     try:
-        r = await tools.get_public(url)
-    except (httpx.HTTPError, RuntimeError, OSError) as e:
+        r = await net.fetch(url)
+    except (httpx.HTTPError, net.FetchError, OSError) as e:
         return HTMLResponse(PAGE % f"打不开：{html.escape(str(e))}", 502, headers=SANDBOX)
-    if "html" not in r.headers.get("content-type", ""):
-        return RedirectResponse(str(r.url))
+    if r.text is None or "html" not in r.content_type:
+        return RedirectResponse(r.url)   # 图片、PDF 这类交给浏览器自己打开，不经过这台机器下载
     page = re.sub(r"<meta[^>]+http-equiv=[\"']?content-security-policy[^>]*>", "", r.text, flags=re.I)
-    inject = _VIEW_INJECT % html.escape(str(r.url))
+    inject = _VIEW_INJECT % html.escape(r.url)
     head = re.search(r"<head[^>]*>", page, flags=re.I)
     cut = head.end() if head else 0
     return HTMLResponse(page[:cut] + inject + page[cut:], headers={**SANDBOX, "Cache-Control": "no-store"})
