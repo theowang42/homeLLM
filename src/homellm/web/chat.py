@@ -64,6 +64,12 @@ class _Reply:
     stopped: bool = False
     saved: bool = False
 
+    def add(self, kind: str, text: str) -> None:
+        """记下模型吐出的一段文字：kind 是 "r" 思考或 "c" 正文。第一段到的时候记下首字用时。"""
+        if self.first_token is None:
+            self.first_token = time.time() - self.started
+        (self.reasoning if kind == "r" else self.content).append(text)
+
     def stats(self) -> dict:
         total, tokens = time.time() - self.started, self.usage.get("completion_tokens")
         generating = total - (self.first_token or 0)
@@ -101,44 +107,24 @@ def _stop_asked(cid: str, reply: _Reply) -> bool:
 
 
 async def stream_reply(store: Store, cid: str, model: str, thinking: bool, web: bool):
+    """一次回复，产出 SSE 文本。一轮一轮问模型，它要工具就执行再问，直到不再要工具。"""
     messages = [
         {"role": "system", "content": system_prompt(web)},
         *map(attachments.for_model, store.messages(cid)),
     ]
+    payload = {"model": model, "messages": messages, "chat_template_kwargs": {"enable_thinking": thinking}}
+    if web:
+        payload["tools"] = tools.TOOLS
     reply = _Reply(model)
     _stop_requested.discard(cid)
     try:
         for round_ in range(MAX_TOOL_ROUNDS + 1):
-            payload = {
-                "model": model,
-                "messages": messages,
-                "chat_template_kwargs": {"enable_thinking": thinking},
-            }
-            if web and round_ < MAX_TOOL_ROUNDS:  # 最后一轮不给工具，逼它用已经读到的内容作答
-                payload["tools"] = tools.TOOLS
+            if round_ == MAX_TOOL_ROUNDS:
+                payload.pop("tools", None)  # 最后一轮不给工具，逼它用已经读到的内容作答
             round_start = len(reply.content)
-            calls: dict[int, dict] = {}  # 模型这一轮要调用的工具，按 index 拼起来（参数是分片流过来的）
-            async for chunk in omlx.chat_stream(payload):
-                if _stop_asked(cid, reply):
-                    break  # 退出后到 oMLX 的连接随之关闭，它那边也会停
-                reply.usage = chunk.get("usage") or reply.usage
-                for choice in chunk.get("choices") or []:
-                    delta = choice.get("delta") or {}
-                    for key, kind, parts in (
-                        ("reasoning_content", "r", reply.reasoning),
-                        ("content", "c", reply.content),
-                    ):
-                        if delta.get(key):
-                            if reply.first_token is None:
-                                reply.first_token = time.time() - reply.started
-                            parts.append(delta[key])
-                            yield _sse(t=kind, d=delta[key])
-                    for tc in delta.get("tool_calls") or []:
-                        call = calls.setdefault(tc.get("index", 0), {"id": None, "name": "", "args": ""})
-                        fn = tc.get("function") or {}
-                        call["id"] = tc.get("id") or call["id"]
-                        call["name"] = fn.get("name") or call["name"]
-                        call["args"] += fn.get("arguments") or ""
+            calls: dict[int, dict] = {}
+            async for event in _ask_model(cid, reply, payload, calls):
+                yield event
             if reply.stopped or not calls:
                 break
             async for event in _run_tools(cid, reply, messages, round_, round_start, calls):
@@ -156,6 +142,31 @@ async def stream_reply(store: Store, cid: str, model: str, thinking: bool, web: 
         task = asyncio.create_task(_auto_title(store, cid, model))
         _background.add(task)
         task.add_done_callback(_background.discard)
+
+
+async def _ask_model(cid: str, reply: _Reply, payload: dict, calls: dict[int, dict]):
+    """问一轮模型：文字边收边转发给浏览器；它要调用的工具攒进 calls。"""
+    async for chunk in omlx.chat_stream(payload):
+        if _stop_asked(cid, reply):
+            return  # 不再读，到 oMLX 的连接随之关闭，它那边也会停
+        reply.usage = chunk.get("usage") or reply.usage
+        for choice in chunk.get("choices") or []:
+            delta = choice.get("delta") or {}
+            for kind, text in (("r", delta.get("reasoning_content")), ("c", delta.get("content"))):
+                if text:
+                    reply.add(kind, text)
+                    yield _sse(t=kind, d=text)
+            for piece in delta.get("tool_calls") or []:
+                _merge_tool_call(calls, piece)
+
+
+def _merge_tool_call(calls: dict[int, dict], piece: dict) -> None:
+    """工具调用是分片流过来的：第一片带 id 和名字，参数分好几片。按 index 拼成完整的一个。"""
+    call = calls.setdefault(piece.get("index", 0), {"id": None, "name": "", "args": ""})
+    fn = piece.get("function") or {}
+    call["id"] = piece.get("id") or call["id"]
+    call["name"] = fn.get("name") or call["name"]
+    call["args"] += fn.get("arguments") or ""
 
 
 async def _run_tools(
@@ -180,17 +191,26 @@ async def _run_tools(
         }
     )
     for call in todo:
-        try:
-            args = json.loads(call["args"] or "{}")
-        except json.JSONDecodeError:
-            args = {}
-        args = args if isinstance(args, dict) else {}
+        args = _parse_args(call["args"])
         step = tools.describe(call["name"], args)
         reply.steps.append(step)
         yield _sse(t="tool", d=step)
         result = "已停止" if _stop_asked(cid, reply) else await tools.run_tool(call["name"], args)
         yield _sse(t="tool_done", d=step)
         messages.append({"role": "tool", "tool_call_id": call["id"], "name": call["name"], "content": result})
+    _trim_old_tool_results(messages)
+
+
+def _parse_args(raw: str) -> dict:
+    """模型给的参数是 JSON 字符串，可能是坏的；坏了就当没给参数。"""
+    try:
+        args = json.loads(raw or "{}")
+    except json.JSONDecodeError:
+        return {}
+    return args if isinstance(args, dict) else {}
+
+
+def _trim_old_tool_results(messages: list[dict]) -> None:
     for m in [m for m in messages if m["role"] == "tool"][:-KEEP_FULL_TOOL_RESULTS]:
         if len(m["content"]) > TRIMMED_TOOL_CHARS:
             m["content"] = m["content"][:TRIMMED_TOOL_CHARS] + "\n[…早先的结果已裁短，需要可再读一次]"
