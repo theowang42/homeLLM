@@ -4,9 +4,8 @@
 import re
 from pathlib import Path
 
-from .omlx import OMLX_HOME
+from . import config
 
-LOG_PATH = OMLX_HOME / "logs" / "server.log"
 _LINE = re.compile(
     r"^(\d{4}-\d{2}-\d{2}) (\d{2}:\d{2}:\d{2}),\d+ .*?Chat completion: model=([^,]+), (\d+) tokens in ([\d.]+)s "
     r"\(([\d.]+) tok/s\), prompt: (\d+), finish_reason=(\w+)")
@@ -21,8 +20,9 @@ def parse_line(line: str) -> dict | None:
             "seconds": float(secs), "tps": float(tps), "finish": finish}
 
 
-def recent(limit: int = 30, path: Path = LOG_PATH) -> list[dict]:
+def recent(limit: int = 30, path: Path | None = None) -> list[dict]:
     """最近 limit 条，新的在前。只读文件尾部 2 MB，日志大了也不慢。"""
+    path = path or config.OMLX_LOG
     if not path.exists():
         return []
     with path.open("rb") as f:

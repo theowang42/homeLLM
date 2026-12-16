@@ -1,9 +1,11 @@
-"""模型管理：列出、下载、加载、删除。
+"""模型管理：列出、下载、软链、加载、删除、在 HuggingFace 上找。
 
 模型放在 ~/.omlx/models/<名字>/，一个目录一个模型，oMLX 按目录名当模型 id。
-下载走 huggingface_hub（断点续传是现成的）。
+下载走 huggingface_hub（断点续传是现成的）。oMLX 只在启动时扫目录，
+所以硬盘上的模型变了之后要 rescan()。
 """
 import asyncio
+import contextlib
 import json
 import re
 import shutil
@@ -13,12 +15,12 @@ from pathlib import Path
 
 import httpx
 
-from . import omlx, sysinfo
+from . import config, omlx, sysinfo
 
-MODELS_DIR = omlx.OMLX_HOME / "models"
 TRASH = Path.home() / ".Trash"
 LMSTUDIO_DIR = Path.home() / ".lmstudio" / "models"
 WEIGHT_PATTERNS = ["*.json", "*.safetensors", "*.txt", "*.model", "*.tiktoken", "*.jinja", "*.py"]
+# 起本地名字时去掉的后缀（量化位数、格式），后面的 \b 免得把 -4bits 之类截一半
 _SUFFIX = re.compile(r"-(mlx|4bit|8bit|6bit|3bit|bf16|fp16)\b", re.I)
 # 不是聊天模型的：嵌入、语音、图像生成、重排
 _NOT_CHAT = re.compile(r"embed|whisper|tts|chatterbox|rerank|clip|parakeet|flux|stable-diffusion|sdxl|bert|wav2vec|voice|speech|kokoro|qwen-image|dwq", re.I)
@@ -32,7 +34,7 @@ class ModelError(Exception):
 
 # ---------- 名字和目录 ----------
 def name_for(repo_id: str) -> str:
-    """mlx-community/Qwen3.6-35B-A3B-4bit → qwen3.6-35b-a3b。用户可以自己指定别的。"""
+    """mlx-community/Qwen4-35B-A3B-4bit → qwen4-35b-a3b。用户可以自己指定别的。"""
     return _SUFFIX.sub("", repo_id.rstrip("/").split("/")[-1]).lower().strip("-") or "model"
 
 
@@ -43,7 +45,7 @@ def valid_name(name: str) -> bool:
 def model_dir(name: str) -> Path:
     if not valid_name(name):
         raise ModelError(f"名字不合法：{name}（只能小写字母、数字、. _ -）")
-    return MODELS_DIR / name
+    return config.MODELS_DIR / name
 
 
 def is_complete(path: Path) -> bool:
@@ -57,7 +59,7 @@ def dir_size(path: Path) -> int:
 
 def local_models() -> list[dict]:
     """硬盘上的模型（不问 oMLX），给 oMLX 没起来时用。"""
-    dirs = sorted(MODELS_DIR.iterdir()) if MODELS_DIR.is_dir() else []
+    dirs = sorted(config.MODELS_DIR.iterdir()) if config.MODELS_DIR.is_dir() else []
     return [{"id": p.name, "path": str(p.resolve()), "link": p.is_symlink(), "complete": is_complete(p), "size": dir_size(p)}
             for p in dirs if p.is_dir() and not p.name.startswith(".")]
 
@@ -70,15 +72,17 @@ def repo_size(repo_id: str) -> tuple[int, list[str]]:
 
     try:
         files = HfApi().model_info(repo_id, files_metadata=True).siblings or []
-    except RepositoryNotFoundError:
-        raise ModelError(f"HuggingFace 上没有 {repo_id}（私有仓库要先 hf auth login）")
+    except RepositoryNotFoundError as e:
+        raise ModelError(f"HuggingFace 上没有 {repo_id}（私有仓库要先 hf auth login）") from e
     except HfHubHTTPError as e:
-        raise ModelError(f"查询 {repo_id} 失败：{e}")
+        raise ModelError(f"查询 {repo_id} 失败：{e}") from e
     wanted = [f for f in files if any(Path(f.rfilename).match(p) for p in WEIGHT_PATTERNS)]
     return sum(f.size or 0 for f in wanted), [f.rfilename for f in files]
 
 
-def check_disk(need: int, path: Path = MODELS_DIR) -> None:
+def check_disk(need: int, path: Path | None = None) -> None:
+    """剩余空间至少要比 need 多 5%，不然不下。"""
+    path = path or config.MODELS_DIR
     path.mkdir(parents=True, exist_ok=True)
     free = shutil.disk_usage(path).free
     if need and free < need * 1.05:
@@ -135,11 +139,11 @@ def link_lmstudio(source: Path | None = None) -> list[str]:
     """把 LM Studio 已下载的 MLX 模型软链进来，不重复占硬盘。已经链过的（不管叫什么名）跳过。
     LM Studio 的目录结构是 <作者>/<模型>/，名字和 pull 一样按 name_for 起。返回新链上的名字。"""
     source = source or LMSTUDIO_DIR
-    MODELS_DIR.mkdir(parents=True, exist_ok=True)
-    linked_to = {p.resolve() for p in MODELS_DIR.iterdir() if p.is_symlink()}
+    config.MODELS_DIR.mkdir(parents=True, exist_ok=True)
+    linked_to = {p.resolve() for p in config.MODELS_DIR.iterdir() if p.is_symlink()}
     added = []
     for d in sorted(source.glob("*/*/")):
-        dest = MODELS_DIR / name_for(d.name)
+        dest = config.MODELS_DIR / name_for(d.name)
         fresh = valid_name(dest.name) and not dest.exists() and not dest.is_symlink()
         if not (d / "config.json").is_file() or d.resolve() in linked_to or not fresh:
             continue
@@ -199,8 +203,8 @@ async def rescan(reload: bool = True) -> str:
     how = "restart"
     try:
         async with httpx.AsyncClient(timeout=30) as c:
-            r = await c.post(omlx.OMLX_URL + "/admin/api/login", json={"api_key": omlx.api_key()})
-            if r.status_code == 200 and (await c.post(omlx.OMLX_URL + "/admin/api/reload")).status_code == 200:
+            r = await c.post(config.OMLX_URL + "/admin/api/login", json={"api_key": omlx.api_key()})
+            if r.status_code == 200 and (await c.post(config.OMLX_URL + "/admin/api/reload")).status_code == 200:
                 how = "reload"
     except httpx.HTTPError:
         pass
@@ -208,12 +212,10 @@ async def rescan(reload: bool = True) -> str:
         try:
             await omlx.restart()
         except RuntimeError as e:
-            raise ModelError(str(e))
+            raise ModelError(str(e)) from e
     for mid in was_loaded:
-        try:
+        with contextlib.suppress(Exception):   # 某个加载不回来不影响别的
             await omlx.load(mid)
-        except Exception:  # noqa: BLE001
-            pass
     return how
 
 
@@ -247,10 +249,8 @@ async def rm(name: str) -> dict:
     p = model_dir(name)
     if not p.exists() and not p.is_symlink():
         raise ModelError(f"硬盘上没有 {name}")
-    try:
+    with contextlib.suppress(Exception):   # oMLX 没起来也照删
         await unload(name)
-    except Exception:  # noqa: BLE001  oMLX 没起来也照删
-        pass
     if p.is_symlink():
         target = p.resolve()
         p.unlink()

@@ -1,4 +1,4 @@
-"""homellm 命令行。"""
+"""homellm 命令行。每个子命令是一个 cmd_xxx 函数，在文件末尾的 COMMANDS 表里注册。"""
 import argparse
 import asyncio
 import sys
@@ -10,6 +10,7 @@ from .sysinfo import fmt_gb, memory
 
 
 def _where(m: dict | None) -> str:
+    """oMLX 报告的一个模型现在在哪。None 表示硬盘上有、但 oMLX 还没扫到。"""
     if not m:
         return "未扫描（homellm rescan）"
     return "在内存" if m["loaded"] else "加载中" if m["loading"] else "在硬盘"

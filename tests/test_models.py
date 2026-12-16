@@ -5,7 +5,7 @@ from unittest import mock
 
 import pytest
 
-from homellm import models as M
+from homellm import config, models as M
 
 
 def test_name_for():
@@ -24,7 +24,7 @@ def _fake_model(p: Path, complete=True):
 
 
 def test_is_complete_and_local_models(tmp_path, monkeypatch):
-    monkeypatch.setattr(M, "MODELS_DIR", tmp_path)
+    monkeypatch.setattr(config, "MODELS_DIR", tmp_path)
     _fake_model(tmp_path / "a")
     _fake_model(tmp_path / "b", complete=False)
     (tmp_path / "c").mkdir()  # 空目录
@@ -45,7 +45,7 @@ def test_check_disk(tmp_path, monkeypatch):
 
 
 def test_pull_validates_and_skips_existing(tmp_path, monkeypatch):
-    monkeypatch.setattr(M, "MODELS_DIR", tmp_path)
+    monkeypatch.setattr(config, "MODELS_DIR", tmp_path)
     with pytest.raises(M.ModelError, match="仓库名"):
         M.pull("qwen")
     _fake_model(tmp_path / "qwen3.6-35b-a3b")
@@ -54,7 +54,7 @@ def test_pull_validates_and_skips_existing(tmp_path, monkeypatch):
 
 
 def test_pull_downloads_with_mocked_hub(tmp_path, monkeypatch):
-    monkeypatch.setattr(M, "MODELS_DIR", tmp_path)
+    monkeypatch.setattr(config, "MODELS_DIR", tmp_path)
     monkeypatch.setattr(M, "repo_size", lambda rid: (1000, ["config.json", "model.safetensors"]))
     monkeypatch.setattr(M, "check_disk", lambda need, path=None: None)
 
@@ -70,7 +70,7 @@ def test_pull_downloads_with_mocked_hub(tmp_path, monkeypatch):
 
 
 def test_pull_rejects_non_safetensors(tmp_path, monkeypatch):
-    monkeypatch.setattr(M, "MODELS_DIR", tmp_path)
+    monkeypatch.setattr(config, "MODELS_DIR", tmp_path)
     monkeypatch.setattr(M, "repo_size", lambda rid: (1000, ["model.gguf"]))
     with pytest.raises(M.ModelError, match="safetensors"):
         M.pull("org/GGUF-Model")
@@ -78,7 +78,7 @@ def test_pull_rejects_non_safetensors(tmp_path, monkeypatch):
 
 @pytest.mark.asyncio
 async def test_rm_symlink_vs_dir(tmp_path, monkeypatch):
-    monkeypatch.setattr(M, "MODELS_DIR", tmp_path / "models")
+    monkeypatch.setattr(config, "MODELS_DIR", tmp_path / "models")
     monkeypatch.setattr(M, "TRASH", tmp_path / "trash")
 
     async def no_unload(name):  # oMLX 不在
@@ -124,7 +124,7 @@ def test_estimate_gb():
 
 
 def test_link_lmstudio(tmp_path, monkeypatch):
-    monkeypatch.setattr(M, "MODELS_DIR", tmp_path / "models")
+    monkeypatch.setattr(config, "MODELS_DIR", tmp_path / "models")
     lms = tmp_path / "lmstudio"
     _fake_model(lms / "mlx-community" / "Qwen4-8B-MLX-4bit")
     (lms / "someone" / "not-a-model").mkdir(parents=True)   # 没有 config.json
