@@ -46,8 +46,10 @@ def check(cookie: str | None) -> bool:
 
 def locked(ip: str) -> bool:
     """同一个地址一分钟内输错 5 次，就先不让试了。"""
-    _fails[ip] = [t for t in _fails.get(ip, []) if time.time() - t < 60]
-    return len(_fails[ip]) >= 5
+    now = time.time()
+    for addr in [a for a, times in _fails.items() if now - times[-1] >= 60]:
+        del _fails[addr]   # 过了窗口的地址整条删掉，这张表不会越长越大
+    return len([t for t in _fails.get(ip, []) if now - t < 60]) >= 5
 
 
 def verify(pw: str, ip: str = "") -> bool:

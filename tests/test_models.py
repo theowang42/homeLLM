@@ -121,3 +121,14 @@ def test_estimate_gb():
     assert M.estimate_gb("mlx-community/Llama-3.2-3B-Instruct-bf16") == 6.6
     assert M.estimate_gb("mlx-community/whisper-large") is None
     assert M.estimate_gb("mlx-community/Mistral-Nemo-4bit") is None  # 4bit 不是 4B
+
+
+def test_link_lmstudio(tmp_path, monkeypatch):
+    monkeypatch.setattr(M, "MODELS_DIR", tmp_path / "models")
+    lms = tmp_path / "lmstudio"
+    _fake_model(lms / "mlx-community" / "Qwen4-8B-MLX-4bit")
+    (lms / "someone" / "not-a-model").mkdir(parents=True)   # 没有 config.json
+    assert M.link_lmstudio(lms) == ["qwen4-8b"]
+    assert (tmp_path / "models" / "qwen4-8b").resolve() == (lms / "mlx-community" / "Qwen4-8B-MLX-4bit").resolve()
+    os.rename(tmp_path / "models" / "qwen4-8b", tmp_path / "models" / "renamed")
+    assert M.link_lmstudio(lms) == []   # 链过的不管改成什么名都不再链

@@ -442,7 +442,7 @@ async function refresh(){
 let ctxTimer;
 function scheduleCtx(){clearTimeout(ctxTimer);ctxTimer=setTimeout(async()=>{
   if(!model)return;
-  const c=await json('/api/context?model='+encodeURIComponent(model)+(cur?'&cid='+cur:'')).catch(()=>({}));
+  const c=await json('/api/context?model='+encodeURIComponent(model)+'&web='+$('#web').checked+(cur?'&cid='+cur:'')).catch(()=>({}));
   if(!c.max){$('#ctxSum').textContent=c.error?'算不出':'模型加载后显示';$('#ctxBody').innerHTML='';return;}
   usage('#ctx',c.max,[['系统提示','#b4b4b4',c.system],['你的消息','#8ab8ff',c.user],['模型回复','var(--blue)',c.assistant]],'剩余',kf);},300);}
 $('#pwShow').onclick=async e=>{e.preventDefault();$('#pwRow').innerHTML=`<span style="user-select:all;-webkit-user-select:all">${esc((await json('/api/password')).password)}</span>`;};
@@ -651,7 +651,8 @@ async function stream(kind,extra){
 $('#send').onclick=()=>busy?stopGen():send();
 onEnter('#text',send);$('#text').addEventListener('input',grow);
 for(const k of ['web','think']){$('#'+k).checked=!!keep.get(k,k==='web');$('#'+k).onchange=e=>{keep.set(k,e.target.checked);
-  if(k==='web'&&e.target.checked&&!$('#think').checked){$('#think').checked=true;keep.set('think',true);}};} // 联网要多步推理，顺手把思考打开
+  if(k==='web'&&e.target.checked&&!$('#think').checked){$('#think').checked=true;keep.set('think',true);} // 联网要多步推理，顺手把思考打开
+  if(k==='web')scheduleCtx();};} // 联网会多一段系统提示
 
 setBusy(false);renderPicker();refresh();setInterval(refresh,5000);loadCfg();pollPull();loadConvs();
 </script>

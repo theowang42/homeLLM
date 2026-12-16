@@ -57,6 +57,8 @@ def test_context_counts(client, monkeypatch):
     r = c.get("/api/context", params={"model": "m", "cid": conv["id"]}).json()
     assert r["user"] == 5 and r["assistant"] == 10 and r["max"] == 1000
     assert r["total"] == r["system"] + 15 and r["system"] > 0
+    web = c.get("/api/context", params={"model": "m", "cid": conv["id"], "web": True}).json()
+    assert web["system"] > r["system"]   # 联网多一段工具说明
 
 
 def test_guards(client):

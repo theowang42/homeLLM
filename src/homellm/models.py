@@ -17,6 +17,7 @@ from . import omlx, sysinfo
 
 MODELS_DIR = omlx.OMLX_HOME / "models"
 TRASH = Path.home() / ".Trash"
+LMSTUDIO_DIR = Path.home() / ".lmstudio" / "models"
 WEIGHT_PATTERNS = ["*.json", "*.safetensors", "*.txt", "*.model", "*.tiktoken", "*.jinja", "*.py"]
 _SUFFIX = re.compile(r"-(mlx|4bit|8bit|6bit|3bit|bf16|fp16)\b", re.I)
 # 不是聊天模型的：嵌入、语音、图像生成、重排
@@ -86,7 +87,7 @@ def check_disk(need: int, path: Path = MODELS_DIR) -> None:
 
 def _target(repo_id: str, name: str | None) -> tuple[str, Path]:
     if not repo_id or "/" not in repo_id:
-        raise ModelError("要给 HuggingFace 仓库名，形如 mlx-community/Qwen3.6-35B-A3B-4bit")
+        raise ModelError("要给 HuggingFace 仓库名，形如 mlx-community/Qwen4-35B-A3B-4bit")
     name = name or name_for(repo_id)
     return name, model_dir(name)
 
@@ -128,6 +129,23 @@ def pull(repo_id: str, name: str | None = None, quiet: bool = False, progress=No
     (dest / ".homellm.json").write_text(json.dumps(
         {"repo": repo_id, "pulled": time.strftime("%Y-%m-%d %H:%M")}, ensure_ascii=False))
     return {"id": name, "path": str(dest), "size": dir_size(dest), "skipped": False}
+
+
+def link_lmstudio(source: Path | None = None) -> list[str]:
+    """把 LM Studio 已下载的 MLX 模型软链进来，不重复占硬盘。已经链过的（不管叫什么名）跳过。
+    LM Studio 的目录结构是 <作者>/<模型>/，名字和 pull 一样按 name_for 起。返回新链上的名字。"""
+    source = source or LMSTUDIO_DIR
+    MODELS_DIR.mkdir(parents=True, exist_ok=True)
+    linked_to = {p.resolve() for p in MODELS_DIR.iterdir() if p.is_symlink()}
+    added = []
+    for d in sorted(source.glob("*/*/")):
+        dest = MODELS_DIR / name_for(d.name)
+        fresh = valid_name(dest.name) and not dest.exists() and not dest.is_symlink()
+        if not (d / "config.json").is_file() or d.resolve() in linked_to or not fresh:
+            continue
+        dest.symlink_to(d.resolve())
+        added.append(dest.name)
+    return added
 
 
 # ---------- 网页里下载：后台线程 + 进度 ----------

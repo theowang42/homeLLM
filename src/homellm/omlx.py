@@ -6,6 +6,7 @@ import subprocess
 import time
 from pathlib import Path
 from typing import AsyncIterator
+from urllib.parse import quote
 
 import httpx
 
@@ -65,11 +66,11 @@ async def tokenize(model: str, messages: list[dict]) -> tuple[int, int]:
 
 
 async def load(model_id: str) -> dict:
-    return await _call(f"/v1/models/{model_id}/load", {})
+    return await _call(f"/v1/models/{quote(model_id, safe='')}/load", {})
 
 
 async def unload(model_id: str) -> dict:
-    return await _call(f"/v1/models/{model_id}/unload", {})
+    return await _call(f"/v1/models/{quote(model_id, safe='')}/unload", {})
 
 
 async def restart() -> None:

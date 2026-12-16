@@ -55,11 +55,13 @@ def _with_cookie(resp):
 
 @app.exception_handler(mdl.ModelError)
 @app.exception_handler(RuntimeError)
-@app.exception_handler(httpx.HTTPStatusError)
+@app.exception_handler(httpx.HTTPError)
 async def readable_error(_request, e):
-    """给人看的错误原样返回：模型操作出错 400，oMLX 报错沿用它的状态码，其余 502。"""
+    """给人看的错误原样返回：模型操作出错 400，oMLX 报错沿用它的状态码，连不上或其他 502。"""
     if isinstance(e, httpx.HTTPStatusError):
         return JSONResponse({"detail": e.response.text[:300]}, e.response.status_code)
+    if isinstance(e, httpx.HTTPError):
+        return JSONResponse({"detail": f"oMLX 连不上：{e}"}, 502)
     return JSONResponse({"detail": str(e)}, 400 if isinstance(e, mdl.ModelError) else 502)
 
 
@@ -166,13 +168,13 @@ async def _count(model: str, key: tuple, message: dict) -> int:
 
 
 @app.get("/api/context")
-async def api_context(model: str, cid: str | None = None):
-    """这个对话现在占多少上下文：系统提示 / 你的消息 / 模型回复，以及模型上限。"""
+async def api_context(model: str, cid: str | None = None, web: bool = False):
+    """这个对话现在占多少上下文：系统提示 / 你的消息 / 模型回复，以及模型上限。web：联网时系统提示更长。"""
     out = {"model": model, "max": 0, "system": 0, "user": 0, "assistant": 0}
     try:
         # 没加载就不数：数 token 会让 oMLX 把整个模型拉进内存，打开网页不该有这个副作用
         if any(m["id"] == model and m["loaded"] for m in await omlx.models()):
-            prompt = _system_prompt()
+            prompt = _system_prompt(web)
             out["system"] = await _count(model, ("sys", len(prompt)), {"role": "system", "content": prompt})
             for m in store.messages(cid) if cid else []:
                 out[m["role"]] += await _count(model, ("msg", m["id"], len(m["content"])), {"role": m["role"], "content": m["content"]})

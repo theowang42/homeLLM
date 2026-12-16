@@ -29,8 +29,9 @@ def cmd_status(_args):
     mem = memory()
     print(f"内存  {fmt_gb(mem['used'])} / {fmt_gb(mem['total'])}")
     st = asyncio.run(omlx.status())
-    print(f"oMLX  {st.get('version')}  运行 {int(st.get('uptime_seconds', 0) // 60)} 分钟  "
-          f"请求 {st.get('total_requests', 0)}  平均 {st.get('avg_generation_tps', 0):.0f} tok/s")
+    # oMLX 刚启动、还没处理过请求时，这几项可能是 null
+    print(f"oMLX  {st.get('version')}  运行 {int((st.get('uptime_seconds') or 0) // 60)} 分钟  "
+          f"请求 {st.get('total_requests') or 0}  平均 {st.get('avg_generation_tps') or 0:.0f} tok/s")
     cmd_models(_args)
 
 
@@ -42,7 +43,7 @@ def cmd_models(_args):
         live = None
         print("（oMLX 没起来，只看硬盘）")
     if not local and not live:
-        print("还没有模型。下载一个：homellm pull mlx-community/Qwen3.6-35B-A3B-4bit")
+        print("还没有模型。下载一个：homellm pull mlx-community/Qwen4-35B-A3B-4bit")
     for i in sorted(set(local) | set(live or {})):
         m, lm = (live or {}).get(i), local.get(i, {})
         note = "  软链" * bool(lm.get("link")) + "  不完整" * (not lm.get("complete", True))
@@ -57,6 +58,18 @@ def cmd_pull(args):
     print(f"✓ {r['id']} 已经有了（{fmt_gb(r['size'])}）" if r["skipped"] else f"✓ 下好了 {r['id']}（{fmt_gb(r['size'])}）→ {r['path']}")
     _rescan()
     print(f"用它：homellm use {r['id']}")
+
+
+def cmd_link(_args):
+    added = models.link_lmstudio()
+    if not added:
+        return print("没有新的 LM Studio 模型")
+    print(f"✓ 从 LM Studio 软链了 {len(added)} 个：{', '.join(added)}")
+    try:
+        asyncio.run(omlx.status())
+    except httpx.HTTPError:
+        return print("oMLX 没在跑，它启动时会自己扫到")
+    _rescan()
 
 
 def cmd_use(args):
@@ -91,8 +104,9 @@ COMMANDS = {
     "serve": ("启动网页（聊天 + 面板）", cmd_serve, [("--host", {"default": "0.0.0.0"}), ("--port", {"type": int, "default": 8090})]),
     "status": ("服务、内存、模型加载状态", cmd_status, []),
     "models": ("列出模型：在内存 / 在硬盘 / 大小", cmd_models, []),
-    "pull": ("从 HuggingFace 下载 MLX 模型", cmd_pull, [("repo", {"help": "如 mlx-community/Qwen3.6-35B-A3B-4bit"}),
+    "pull": ("从 HuggingFace 下载 MLX 模型", cmd_pull, [("repo", {"help": "如 mlx-community/Qwen4-35B-A3B-4bit"}),
                                                   ("--name", {"help": "本地名字，默认从仓库名推"})]),
+    "link": ("把 LM Studio 已下载的模型软链进来", cmd_link, []),
     "use": ("加载进内存（默认卸掉别的）", cmd_use, [("name", {}), ("--keep", {"action": "store_true", "help": "别的不卸"})]),
     "unload": ("从内存卸掉", cmd_unload, [("name", {})]),
     "rm": ("删掉硬盘上的模型（进废纸篓）", cmd_rm, [("name", {}), ("--yes", {"action": "store_true"})]),
